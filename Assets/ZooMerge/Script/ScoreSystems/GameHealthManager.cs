@@ -33,11 +33,14 @@ public class GameHealthManager : MonoBehaviour
     {
         // ✅ Use current level data instead of global enemy_health
         var currentLevel = MergeLevelManager.GetCurrentLevel();
-        currentHealth = MergeLevelManager.GetCurrentEnemyHealth();
+        currentHealth = GetEnemyMaxHealth();
 
 #if UNITY_EDITOR
-        if (debugOverrideHealth)
+        if (debugOverrideHealth &&
+            !TutorialController.IsActive)
+        {
             currentHealth = Mathf.Max(0, debugHealthValue);
+        }
 #endif
 
         // ✅ Setup UI slider
@@ -64,15 +67,24 @@ public class GameHealthManager : MonoBehaviour
 
     }
 
-    private void OnEnemyHitWithScore(GameObject enemy, int damage)
+    private void OnEnemyHitWithScore(
+        GameObject enemy,
+        int damage)
     {
-        HandleEnemyHit(damage);
+        HandleEnemyHit(enemy, damage);
     }
 
-    private void HandleEnemyHit(int damage)
+
+    private void HandleEnemyHit(
+        GameObject enemy,
+        int damage)
     {
-        // 🧠 Early exit if session ended or animating out
-        if (sessionEnded || isAnimatingToZero) return;
+        if (sessionEnded ||
+            isAnimatingToZero ||
+            BallEventManager.IsGameOver)
+        {
+            return;
+        }
 
         int previousHealth = currentHealth;
         float previousSlider = healthSlider.value;
@@ -80,11 +92,26 @@ public class GameHealthManager : MonoBehaviour
         currentHealth -= damage;
         currentHealth = Mathf.Max(0, currentHealth);
 
-        float toSlider = NormalizeHealthToSlider(currentHealth);
+        float toSlider =
+            NormalizeHealthToSlider(currentHealth);
 
-        // 🛑 Prevent further updates if about to reach zero
+        bool isTutorial =
+            TutorialController.IsActive;
+
+        // ============================================================
+        // ENEMY REACHED ZERO HP
+        // ============================================================
+
         if (currentHealth <= 0)
+        {
             isAnimatingToZero = true;
+
+            if (isTutorial)
+            {
+                TutorialController.Instance?
+                    .PrepareTutorialVictory(enemy);
+            }
+        }
 
         healthTween.AnimateSliderAndText(
             healthSlider,
@@ -97,55 +124,110 @@ public class GameHealthManager : MonoBehaviour
             0.35f,
             onComplete: () =>
             {
-                if (currentHealth <= 0 && !sessionEnded)
+                if (currentHealth > 0 || sessionEnded)
+                    return;
+
+                sessionEnded = true;
+                isAnimatingToZero = false;
+
+                if (BallEventManager.IsGameOver)
+                    return;
+
+                StartCoroutine(
+                    StopAndDestroyGameOverBallsAfterWin(3f)
+                );
+
+                // ====================================================
+                // TUTORIAL VICTORY
+                // ====================================================
+
+                if (isTutorial)
                 {
-                    sessionEnded = true;
-                    isAnimatingToZero = false;
+                    Debug.Log(
+                        "[GameHealthManager] " +
+                        "Tutorial enemy defeated."
+                    );
 
-                    StartCoroutine(StopAndDestroyGameOverBallsAfterWin(3f));
+                    // Preserve the existing end-of-enemy lifecycle.
+                    BallEventManager.RaiseEnemySessionEnded();
 
-                    if (MergeLevelManager.TryAdvanceEnemy())
-                    {
-                        // ✅ Save resume point immediately (same galaxy/level, next enemy)
-                        PlayerProgress.CaptureFromManagers();
+                    BallEventManager.RaiseGameOver(
+                        null,
+                        GameOverReason.Won
+                    );
 
-                        // ✅ analytics: mid-level completion (enemy segment finished)
-                        AnalyticsEvents.MidLevelComplete(MergeLevelManager.CurrentEnemyIndex - 1);
+                    BallEventManager.RaiseSessionWonAnimation();
 
-                        Debug.Log("✅ Enemy defeated! Preparing next enemy...");
-                        ShowEnemyTransitionMessage();
-                    }
-                    else
-                    {
-                        Debug.Log("🏁 All enemies defeated! Level complete.");
+                    // Wait for the enemy's death animation,
+                    // then open TutorialWinPopup.
+                    TutorialController.Instance?
+                        .PlayTutorialVictory();
 
-                        PlayerProgress.CaptureFromManagers();
-
-                        // Don't create reward entitlement if another game-over already won.
-                        if (BallEventManager.IsGameOver)
-                            return;
-
-                        // Save collectible / feature entitlements immediately.
-                        SavePendingHeartReward();
-                        SavePendingSpaceshipSkinReward();
-                        UnlockCoinCooldownFeatureReward();
-                        UnlockBallUnlockFeatureReward();
-
-                        // ✅ Reset retry refill price ladder on a successful level completion
-                        RetryRefillPricingRuntime.ResetPurchaseCount();
-
-                        AnalyticsEvents.GalaxyLevelComplete();
-                        CloudSaveManager.AddGalaxyLevelComplete();
-                        PlayerProgress.OnLevelCompleted(MergeLevelManager.CurrentGalaxyId, MergeLevelManager.CurrentLevelInGalaxy);
-
-                        MergeLevelManager.MarkLevelCompletePending();
-                        BallEventManager.RaiseEnemySessionEnded();
-
-                        BallEventManager.RaiseGameOver(null, GameOverReason.Won);
-                        BallEventManager.RaiseSessionWonAnimation();
-                    }
+                    // IMPORTANT:
+                    // Do not advance normal level progression.
+                    // Do not grant normal level rewards.
+                    return;
                 }
-            });
+
+                // ====================================================
+                // NORMAL GAMEPLAY
+                // ====================================================
+
+                if (MergeLevelManager.TryAdvanceEnemy())
+                {
+                    PlayerProgress.CaptureFromManagers();
+
+                    AnalyticsEvents.MidLevelComplete(
+                        MergeLevelManager.CurrentEnemyIndex - 1
+                    );
+
+                    Debug.Log(
+                        "Enemy defeated! Preparing next enemy..."
+                    );
+
+                    ShowEnemyTransitionMessage();
+                }
+                else
+                {
+                    Debug.Log(
+                        "All enemies defeated! Level complete."
+                    );
+
+                    PlayerProgress.CaptureFromManagers();
+
+                    if (BallEventManager.IsGameOver)
+                        return;
+
+                    SavePendingHeartReward();
+                    SavePendingSpaceshipSkinReward();
+
+                    UnlockCoinCooldownFeatureReward();
+                    UnlockBallUnlockFeatureReward();
+
+                    RetryRefillPricingRuntime.ResetPurchaseCount();
+
+                    AnalyticsEvents.GalaxyLevelComplete();
+
+                    CloudSaveManager.AddGalaxyLevelComplete();
+
+                    PlayerProgress.OnLevelCompleted(
+                        MergeLevelManager.CurrentGalaxyId,
+                        MergeLevelManager.CurrentLevelInGalaxy
+                    );
+
+                    MergeLevelManager.MarkLevelCompletePending();
+
+                    BallEventManager.RaiseEnemySessionEnded();
+
+                    BallEventManager.RaiseGameOver(
+                        null,
+                        GameOverReason.Won
+                    );
+
+                    BallEventManager.RaiseSessionWonAnimation();
+                }
+            }
+        );
     }
 
     private void UnlockCoinCooldownFeatureReward()
@@ -282,11 +364,14 @@ public class GameHealthManager : MonoBehaviour
 
         // ✅ Get current enemy health
         var currentLevel = MergeLevelManager.GetCurrentLevel();
-        currentHealth = MergeLevelManager.GetCurrentEnemyHealth();
+        currentHealth = GetEnemyMaxHealth();
 
 #if UNITY_EDITOR
-        if (debugOverrideHealth)
+        if (debugOverrideHealth &&
+            !TutorialController.IsActive)
+        {
             currentHealth = Mathf.Max(0, debugHealthValue);
+        }
 #endif
 
         // ✅ Hardcode the slider to always animate from 0.2 to 1
@@ -354,8 +439,17 @@ public class GameHealthManager : MonoBehaviour
     private float NormalizeHealthToSlider(int health)
     {
         float minVisual = 0.2f;
-        float normalized = Mathf.Clamp01((float)health / MergeLevelManager.GetCurrentEnemyHealth());
-        return Mathf.Lerp(minVisual, 1f, normalized);
+
+        float normalized =
+            Mathf.Clamp01(
+                (float)health / GetEnemyMaxHealth()
+            );
+
+        return Mathf.Lerp(
+            minVisual,
+            1f,
+            normalized
+        );
     }
 
     public void Debug_SetHpNow()
@@ -367,5 +461,21 @@ public class GameHealthManager : MonoBehaviour
         UpdateHealthText();
         if (healthSlider != null)
             healthSlider.value = NormalizeHealthToSlider(currentHealth);
+    }
+
+    private int GetEnemyMaxHealth()
+    {
+        // TUTORIAL HEALTH
+        if (TutorialController.IsActive &&
+            TutorialController.Instance != null)
+        {
+            return TutorialController.Instance.TutorialEnemyHealth;
+        }
+
+        // NORMAL GAMEPLAY HEALTH
+        return Mathf.Max(
+            1,
+            MergeLevelManager.GetCurrentEnemyHealth()
+        );
     }
 }

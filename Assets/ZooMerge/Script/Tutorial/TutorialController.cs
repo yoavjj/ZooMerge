@@ -58,6 +58,12 @@ public class TutorialController : MonoBehaviour
     private bool waitingForFirstDropPress;
     private bool waitingForFirstMerge;
 
+    private bool tutorialScorePopupClaimed;
+    private bool tutorialText7Shown;
+
+    private const string TUTORIAL_SCORE_DIALOGUE =
+        "Tutorial_Text_7";
+
     private Coroutine dialogueSequenceRoutine;
 
     [Header("Tutorial Dialogue")]
@@ -92,15 +98,40 @@ public class TutorialController : MonoBehaviour
     [SerializeField]
     private bool delayTutorialEnemyEnter = true;
 
+    [SerializeField, Min(1f)]
+    private float tutorialEnemyHealth = 2f;
+
+    [SerializeField, Min(0f)]
+    private float tutorialWinPopupDelay = 0.5f;
+
+    public static TutorialController Instance { get; private set; }
+
+    public int TutorialEnemyHealth =>
+        Mathf.Max(1, Mathf.CeilToInt(tutorialEnemyHealth));
+
+    private bool tutorialVictoryStarted;
+    private bool tutorialEnemyDeathFinished;
+
+    private GameObject defeatedTutorialEnemy;
+    private Coroutine tutorialWinRoutine;
+
     [Header("Tutorial Enemy Debug")]
     [SerializeField] private bool blockTutorialEnemy;
 
     private void Awake()
     {
+        Instance = this;
+
         IsActive = startTutorialOnBoot;
 
         TutorialEnemyEnabled =
             !blockTutorialEnemy;
+    }
+
+    private void OnEnable()
+    {
+        BallEventManager.OnEnemyDeathSpineEvent +=
+            HandleTutorialEnemyDeathFinished;
     }
 
     private IEnumerator Start()
@@ -201,6 +232,13 @@ public class TutorialController : MonoBehaviour
 
             return;
         }
+
+        tutorialScorePopupClaimed = false;
+        tutorialText7Shown = false;
+
+        tutorialVictoryStarted = false;
+        tutorialEnemyDeathFinished = false;
+        defeatedTutorialEnemy = null;
 
         // --------------------------------
         // CLEAN NORMAL GAME STATE
@@ -566,6 +604,129 @@ public class TutorialController : MonoBehaviour
         // automatically runs HideRoutine().
     }
 
+    // ============================================================
+    // TUTORIAL VICTORY
+    // ============================================================
+
+    public void PrepareTutorialVictory(GameObject enemy)
+    {
+        if (!IsActive || tutorialVictoryStarted)
+            return;
+
+        tutorialVictoryStarted = true;
+        tutorialEnemyDeathFinished = false;
+
+        GameObject currentEnemyRoot =
+        EnemySpawner.Instance?.CurrentEnemyRoot;
+
+        defeatedTutorialEnemy =
+            currentEnemyRoot != null
+                ? currentEnemyRoot
+                : enemy;
+
+        Debug.Log(
+            $"[TutorialController] Waiting for death of: " +
+            $"{defeatedTutorialEnemy?.name}",
+            defeatedTutorialEnemy
+        );
+
+        // Stop further gameplay.
+        CircleDragInput.Instance?.DisableInput();
+
+        BallEventManager.SetMergesBlocked(true);
+
+        StopWaitingForFirstDropPress();
+        StopWaitingForFirstMerge();
+
+        // Stop any remaining tutorial instructions.
+        if (dialogueSequenceRoutine != null)
+        {
+            StopCoroutine(dialogueSequenceRoutine);
+            dialogueSequenceRoutine = null;
+        }
+
+        firstDropFingerHint?.HideImmediate();
+        dialogueView?.Hide();
+
+        Debug.Log(
+            "[TutorialController] Tutorial enemy defeated. " +
+            "Waiting for death animation."
+        );
+    }
+
+    private void HandleTutorialEnemyDeathFinished(
+        GameObject enemyRoot)
+    {
+        Debug.Log(
+            $"[TutorialController] Enemy death event received. " +
+            $"Received: {enemyRoot?.name}, " +
+            $"Expected: {defeatedTutorialEnemy?.name}"
+        );
+
+        if (!IsActive || !tutorialVictoryStarted)
+            return;
+
+        if (enemyRoot == null ||
+            enemyRoot != defeatedTutorialEnemy)
+        {
+            Debug.LogWarning(
+                "[TutorialController] Enemy root mismatch. " +
+                "Death event ignored."
+            );
+
+            return;
+        }
+
+        tutorialEnemyDeathFinished = true;
+
+        Debug.Log(
+            "[TutorialController] Enemy death confirmed. " +
+            "Tutorial win popup can now open."
+        );
+    }
+
+    public void PlayTutorialVictory()
+    {
+        if (!IsActive || !tutorialVictoryStarted)
+            return;
+
+        if (tutorialWinRoutine != null)
+            return;
+
+        tutorialWinRoutine =
+            StartCoroutine(TutorialVictoryRoutine());
+    }
+
+
+    private IEnumerator TutorialVictoryRoutine()
+    {
+        // Wait for the enemy death animation.
+        yield return new WaitUntil(
+            () => tutorialEnemyDeathFinished
+        );
+
+        // Wait for the tutorial dialogue Out animation.
+        if (dialogueView != null)
+        {
+            yield return new WaitUntil(
+                () => !dialogueView.IsVisible
+            );
+        }
+
+        // Optional delay before the win popup.
+        if (tutorialWinPopupDelay > 0f)
+        {
+            yield return new WaitForSecondsRealtime(
+                tutorialWinPopupDelay
+            );
+        }
+
+        PopupManager.Instance?.ShowTutorialWinPopup();
+
+        tutorialWinRoutine = null;
+    }
+
+
     public void CompleteTutorial()
     {
         if (!IsActive)
@@ -667,18 +828,89 @@ public class TutorialController : MonoBehaviour
         );
     }
 
+    // ============================================================
+    // TUTORIAL SCORE POPUP
+    // ============================================================
+
+    public bool TryClaimTutorialScorePopup(
+        out float holdDuration)
+    {
+        holdDuration = 0f;
+
+        if (!IsActive)
+            return false;
+
+        // Only the FIRST tutorial score popup gets this behavior.
+        if (tutorialScorePopupClaimed)
+            return false;
+
+        if (dialogueDatabase == null)
+            return false;
+
+        TutorialDialogueData.Entry data =
+            dialogueDatabase.Get(
+                TUTORIAL_SCORE_DIALOGUE
+            );
+
+        if (data == null)
+        {
+            Debug.LogWarning(
+                $"[TutorialController] " +
+                $"'{TUTORIAL_SCORE_DIALOGUE}' was not found."
+            );
+
+            return false;
+        }
+
+        tutorialScorePopupClaimed =
+            true;
+
+        holdDuration =
+            data.autoHideDelay;
+
+        return true;
+    }
+
+    public void HandleTutorialScorePopupReachedCenter()
+    {
+        if (!IsActive || tutorialVictoryStarted)
+            return;
+
+        if (tutorialText7Shown)
+            return;
+
+        tutorialText7Shown =
+            true;
+
+        PlayTutorialDialogue(
+            TUTORIAL_SCORE_DIALOGUE
+        );
+    }
+
     private void OnDisable()
     {
+        BallEventManager.OnEnemyDeathSpineEvent -=
+            HandleTutorialEnemyDeathFinished;
+
         StopWaitingForFirstDropPress();
         StopWaitingForFirstMerge();
 
         if (dialogueSequenceRoutine != null)
         {
-            StopCoroutine(
-                dialogueSequenceRoutine
-            );
-
+            StopCoroutine(dialogueSequenceRoutine);
             dialogueSequenceRoutine = null;
         }
+
+        if (tutorialWinRoutine != null)
+        {
+            StopCoroutine(tutorialWinRoutine);
+            tutorialWinRoutine = null;
+        }
+    }
+
+    private void OnDestroy()
+    {
+        if (Instance == this)
+            Instance = null;
     }
 }

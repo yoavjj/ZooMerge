@@ -26,6 +26,9 @@ public class EnemySpawner : MonoBehaviour
 
     private BallFactoryAddressables.SpawnedEnemy currentEnemy;
 
+    public GameObject CurrentEnemyRoot =>
+    currentEnemy.root;
+
     private void Awake()
     {
         if (Instance != null && Instance != this)
@@ -109,6 +112,9 @@ public class EnemySpawner : MonoBehaviour
 
         if (currentEnemy.IsValid)
         {
+            // Assign the actual enemy prefab root.
+            currentEnemy.unit?.SetEnemyRoot(currentEnemy.root);
+
             // Snap to container origin in local space
             var t = currentEnemy.root.transform;
             if (enemyContainer != null)
@@ -149,6 +155,12 @@ public class EnemySpawner : MonoBehaviour
 
     public void NotifyEnemyDestroyed(GameObject root)
     {
+        if (root == null)
+            return;
+
+        if (currentEnemy.root != root)
+            return;
+
         ClearEnemy();
     }
 

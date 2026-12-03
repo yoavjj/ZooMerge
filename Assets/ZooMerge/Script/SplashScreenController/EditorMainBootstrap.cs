@@ -9,6 +9,10 @@ public class EditorMainBootstrap : MonoBehaviour
     [SerializeField] private AdManager adManagerPrefab;
     [SerializeField] private AudioManager audioManagerPrefab;
 
+    [Header("Shader Preload")]
+    [SerializeField]
+    private ShaderPreloader shaderPreloader;
+
     [Header("Connection Lost Popup")]
     [SerializeField] private PrefabLibrary prefabLibrary;
     [SerializeField] private Transform popupContainer;
@@ -26,13 +30,40 @@ public class EditorMainBootstrap : MonoBehaviour
         int l = PlayerProgress.LastLevelInGalaxy;
         int e = PlayerProgress.LastEnemyIndex;
 
-        MergeLevelManager.SetProgress(g, l, e);
+        MergeLevelManager.SetProgress(
+            g,
+            l,
+            e
+        );
+
+        // ========================================================
+        // SHADER PREWARM
+        // ========================================================
+
+        Coroutine shaderWarmupRoutine =
+            null;
+
+        if (shaderPreloader != null)
+        {
+            shaderWarmupRoutine =
+                StartCoroutine(
+                    shaderPreloader.Prewarm()
+                );
+        }
+
+        // ========================================================
+        // AUDIO
+        // ========================================================
 
         if (audioManagerPrefab != null &&
             AudioManager.Instance == null)
         {
-            Instantiate(audioManagerPrefab);
+            Instantiate(
+                audioManagerPrefab
+            );
         }
+
+        // existing boot continues...
 
         yield return StartCoroutine(
             EnsureInternetConnection()
@@ -100,6 +131,15 @@ public class EditorMainBootstrap : MonoBehaviour
                     AudioManager.Instance
                         .IsSessionMusicPrewarmed
             );
+        }
+
+        // ========================================================
+        // ENSURE SHADERS FINISHED
+        // ========================================================
+
+        if (shaderWarmupRoutine != null)
+        {
+            yield return shaderWarmupRoutine;
         }
 
         FirebaseInitializer.BootComplete = true;

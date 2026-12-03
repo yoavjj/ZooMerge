@@ -32,9 +32,16 @@ public class EnemyUnit : SfxBehaviourTirgger
     private GameObject root;
     private Coroutine dieRoutine;
 
-    void Awake()
+    private void Awake()
     {
-        root = transform.root != null ? transform.root.gameObject : gameObject;
+        root = gameObject;
+    }
+
+    public void SetEnemyRoot(GameObject enemyRoot)
+    {
+        root = enemyRoot != null
+            ? enemyRoot
+            : gameObject;
     }
 
     void OnEnable()
@@ -119,30 +126,46 @@ public class EnemyUnit : SfxBehaviourTirgger
         dieRoutine = null;
     }
 
-    private void OnDieEntryEvent(TrackEntry entry, Spine.Event e)
+    private void OnDieEntryEvent(
+        TrackEntry entry,
+        Spine.Event e)
     {
-        if (deathCleanupTriggered) return;
+        if (deathCleanupTriggered)
+            return;
 
-        if (e != null && e.Data != null && e.Data.Name == deathEndEventName)
+        if (e != null &&
+            e.Data != null &&
+            e.Data.Name == deathEndEventName)
         {
-            deathCleanupTriggered = true;
-        
-            // Unsubscribe immediately to avoid multiple triggers if the event fires more than once
+            Debug.Log(
+                $"[EnemyUnit] Spine event received: {e.Data.Name}"
+            );
+
             entry.Event -= OnDieEntryEvent;
 
-            FadeOutNow();          // fade opacity to zero at AnimEnd
+            FadeOutNow();
+
             CleanupAfterDeath();
         }
     }
 
     private void CleanupAfterDeath()
     {
-        if (deathCleanupTriggered == false)
-            deathCleanupTriggered = true;
+        if (deathCleanupTriggered)
+            return;
+
+        deathCleanupTriggered = true;
+
+        Debug.Log(
+            $"[EnemyUnit] Death animation finished. " +
+            $"Enemy root: {root.name}",
+            root
+        );
 
         BallEventManager.RaiseEnemyDeathSpineEvent(root);
 
         EnemySessionTracker.Unregister(root);
+
         EnemySpawner.Instance?.NotifyEnemyDestroyed(root);
     }
 

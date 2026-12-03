@@ -19,6 +19,7 @@ public class AsteroidFieldAnimator : MonoBehaviour
             new();
 
         [Header("Scale In")]
+        public bool useScaleIn = true;
         public AnimationCurve scaleInCurve =
             AnimationCurve.EaseInOut(
                 0f,
@@ -90,6 +91,7 @@ public class AsteroidFieldAnimator : MonoBehaviour
             true;
 
         [Header("Scale Out")]
+        public bool useScaleOut = true;
         public AnimationCurve scaleOutCurve =
             AnimationCurve.EaseInOut(
                 0f,
@@ -206,6 +208,11 @@ public class AsteroidFieldAnimator : MonoBehaviour
             if (group?.asteroids == null)
                 continue;
 
+            // Only hide objects that are actually
+            // going to use the Scale In animation.
+            if (!group.useScaleIn)
+                continue;
+
             foreach (
                 Transform asteroid
                 in group.asteroids)
@@ -289,13 +296,25 @@ public class AsteroidFieldAnimator : MonoBehaviour
             Transform asteroid
             in ordered)
         {
-            StartScaleRoutine(
-                asteroid,
-                AnimateScaleIn(
+            if (group.useScaleIn)
+            {
+                StartScaleRoutine(
+                    asteroid,
+                    AnimateScaleIn(
+                        asteroid,
+                        group
+                    )
+                );
+            }
+            else
+            {
+                // No scale animation.
+                // Start hover / rotation immediately.
+                StartHover(
                     asteroid,
                     group
-                )
-            );
+                );
+            }
 
             if (group.delayBetweenAsteroids > 0f)
             {
@@ -413,8 +432,7 @@ public class AsteroidFieldAnimator : MonoBehaviour
             };
     }
 
-    private void StopHover(
-        Transform asteroid)
+    private void StopHover(Transform asteroid)
     {
         if (asteroid == null)
             return;
@@ -423,42 +441,30 @@ public class AsteroidFieldAnimator : MonoBehaviour
                 asteroid,
                 out HoverState state))
         {
-            asteroid.localPosition =
-                state.basePosition;
+            // Only restore position if procedural
+            // hovering was actually enabled.
+            if (state.group != null &&
+                state.group.hoverAmplitude > 0f &&
+                state.group.hoverFrequency > 0f)
+            {
+                asteroid.localPosition =
+                    state.basePosition;
+            }
 
-            activeHovers.Remove(
-                asteroid
-            );
-
-            return;
-        }
-
-        if (baseLocalPos.TryGetValue(
-                asteroid,
-                out Vector3 basePosition))
-        {
-            asteroid.localPosition =
-                basePosition;
+            activeHovers.Remove(asteroid);
         }
     }
+
 
     private void LateUpdate()
     {
         if (activeHovers.Count == 0)
             return;
 
-        foreach (
-            KeyValuePair<
-                Transform,
-                HoverState
-            > pair
-            in activeHovers)
+        foreach (KeyValuePair<Transform, HoverState> pair in activeHovers)
         {
-            Transform asteroid =
-                pair.Key;
-
-            HoverState state =
-                pair.Value;
+            Transform asteroid = pair.Key;
+            HoverState state = pair.Value;
 
             if (asteroid == null ||
                 state == null ||
@@ -467,37 +473,34 @@ public class AsteroidFieldAnimator : MonoBehaviour
                 continue;
             }
 
-            AsteroidGroup group =
-                state.group;
+            AsteroidGroup group = state.group;
 
             // ========================================================
-            // HOVER
+            // HOVER — Only modify position when hover is enabled
             // ========================================================
 
-            Vector3 axis =
-                group.hoverAxis.sqrMagnitude > 0f
-                    ? group.hoverAxis.normalized
-                    : Vector3.up;
+            if (group.hoverAmplitude > 0f &&
+                group.hoverFrequency > 0f)
+            {
+                Vector3 axis =
+                    group.hoverAxis.sqrMagnitude > 0f
+                        ? group.hoverAxis.normalized
+                        : Vector3.up;
 
-            float offset =
-                Mathf.Sin(
-                    (
+                float offset =
+                    Mathf.Sin(
                         Time.unscaledTime *
                         group.hoverFrequency *
-                        Mathf.PI *
-                        2f
-                    ) +
-                    state.phase
-                ) *
-                group.hoverAmplitude;
+                        Mathf.PI * 2f +
+                        state.phase
+                    ) * group.hoverAmplitude;
 
-            asteroid.localPosition =
-                state.basePosition +
-                axis *
-                offset;
+                asteroid.localPosition =
+                    state.basePosition + axis * offset;
+            }
 
             // ========================================================
-            // Z ROTATION
+            // Z ROTATION — Independent of hover
             // ========================================================
 
             if (group.rotate)
@@ -515,6 +518,7 @@ public class AsteroidFieldAnimator : MonoBehaviour
             }
         }
     }
+
 
     // ============================================================
     // SCALE OUT GROUP
@@ -558,6 +562,9 @@ public class AsteroidFieldAnimator : MonoBehaviour
         AsteroidGroup group)
     {
         if (group?.asteroids == null)
+            yield break;
+
+        if (!group.useScaleOut)
             yield break;
 
         List<Transform> ordered =
@@ -611,6 +618,9 @@ public class AsteroidFieldAnimator : MonoBehaviour
             in groups)
         {
             if (group?.asteroids == null)
+                continue;
+
+            if (!group.useScaleOut)
                 continue;
 
             List<Transform> ordered =

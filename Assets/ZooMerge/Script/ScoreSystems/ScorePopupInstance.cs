@@ -1,3 +1,4 @@
+using System;
 using System.Collections;
 using TMPro;
 using UnityEngine;
@@ -79,9 +80,10 @@ public class ScorePopupInstance : MonoBehaviour
         float toCenterDuration,
         AnimationCurve toCenterCurve,
         float centerHoldTime,
+        Action onCenterReached,
         float toTargetDuration,
         AnimationCurve toTargetCurve,
-        System.Action<ScorePopupInstance> onComplete,
+        Action<ScorePopupInstance> onComplete,
         float xRange,
         float yMin,
         float yMax,
@@ -105,22 +107,25 @@ public class ScorePopupInstance : MonoBehaviour
         SetPopupScreenPosition(screenStart);
 
         animator.SetTrigger("In");
-        targetZRotation = Random.Range(minZRotation, maxZRotation);
+        targetZRotation = UnityEngine.Random.Range(minZRotation, maxZRotation);
 
         if (flyRoutine != null) StopCoroutine(flyRoutine);
 
-        flyRoutine = StartCoroutine(Fly2Phase(
-            screenStart,
-            centerScreen,
-            toCenterDuration,
-            toCenterCurve,
-            centerHoldTime,
-            toTargetDuration,
-            toTargetCurve,
-            xRange,
-            yMin,
-            yMax
-        ));
+        flyRoutine = StartCoroutine(
+            Fly2Phase(
+                screenStart,
+                centerScreen,
+                toCenterDuration,
+                toCenterCurve,
+                centerHoldTime,
+                onCenterReached,
+                toTargetDuration,
+                toTargetCurve,
+                xRange,
+                yMin,
+                yMax
+            )
+        );
     }
 
     private IEnumerator Fly2Phase(
@@ -129,6 +134,7 @@ public class ScorePopupInstance : MonoBehaviour
         float toCenterDuration,
         AnimationCurve toCenterCurve,
         float centerHoldTime,
+        System.Action onCenterReached,
         float toTargetDuration,
         AnimationCurve toTargetCurve,
         float xRange,
@@ -144,8 +150,8 @@ public class ScorePopupInstance : MonoBehaviour
             Vector3 b = centerScreen;
 
             Vector3 c = (a + b) * 0.5f + new Vector3(
-                Random.Range(-xRange * 0.25f, xRange * 0.25f),
-                Random.Range(yMin * 0.25f, yMax * 0.25f),
+                UnityEngine.Random.Range(-xRange * 0.25f, xRange * 0.25f),
+                UnityEngine.Random.Range(yMin * 0.25f, yMax * 0.25f),
                 0f
             );
 
@@ -164,6 +170,12 @@ public class ScorePopupInstance : MonoBehaviour
             }
         }
 
+        // ========================================================
+        // CENTER REACHED
+        // ========================================================
+
+        onCenterReached?.Invoke();
+
         // --------------------
         // Center hold: float only (smooth ramp in)
         // --------------------
@@ -171,7 +183,7 @@ public class ScorePopupInstance : MonoBehaviour
         {
             Vector3 baseCenterPos = transform.position;
 
-            float phase = Random.Range(0f, 100f);
+            float phase = UnityEngine.Random.Range(0f, 100f);
             float elapsed = 0f;
 
             while (elapsed < centerHoldTime)
@@ -201,8 +213,8 @@ public class ScorePopupInstance : MonoBehaviour
         Vector3 start = transform.position;
         Vector3 end = targetScreen;
         Vector3 control = start + new Vector3(
-            Random.Range(-xRange, xRange),
-            Random.Range(yMin, yMax),
+            UnityEngine.Random.Range(-xRange, xRange),
+            UnityEngine.Random.Range(yMin, yMax),
             0f
         );
 

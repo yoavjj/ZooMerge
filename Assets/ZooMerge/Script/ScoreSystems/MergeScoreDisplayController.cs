@@ -9,6 +9,10 @@ public class MergeScoreDisplayController : MonoBehaviour
     [SerializeField] private Camera mainCamera;
     //[SerializeField] private Transform targetPoint;
 
+    [Header("Tutorial")]
+    [SerializeField]
+    private TutorialController tutorialController;
+
     [SerializeField] private Canvas uiCanvas;
     [SerializeField] private RectTransform uiTargetPoint;
 
@@ -119,6 +123,30 @@ public class MergeScoreDisplayController : MonoBehaviour
 
         Vector3 targetScreen = GetUiTargetScreenPoint();
 
+        float popupCenterHoldTime =
+    centerHoldTime;
+
+        System.Action onCenterReached =
+            null;
+
+        // ========================================================
+        // TUTORIAL FIRST SCORE POPUP
+        // ========================================================
+
+        if (TutorialController.IsActive &&
+            tutorialController != null &&
+            tutorialController.TryClaimTutorialScorePopup(
+                out float tutorialHoldDuration
+            ))
+        {
+            popupCenterHoldTime =
+                tutorialHoldDuration;
+
+            onCenterReached =
+                tutorialController
+                    .HandleTutorialScorePopupReachedCenter;
+        }
+
         popup.Init(
             screenStart: mainCamera.WorldToScreenPoint(worldPos),
             centerScreen: centerScreen,
@@ -126,7 +154,8 @@ public class MergeScoreDisplayController : MonoBehaviour
             targetScreen: targetScreen,   // ✅ changed
             toCenterDuration: toCenterDuration,
             toCenterCurve: toCenterCurve,
-            centerHoldTime: centerHoldTime,
+            centerHoldTime: popupCenterHoldTime,
+            onCenterReached: onCenterReached,
             toTargetDuration: moveDuration * toTargetDurationMultiplier,
             toTargetCurve: moveCurve,
             onComplete: ReturnToPool,

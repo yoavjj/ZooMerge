@@ -41,6 +41,14 @@ public class TutorialDialogueView : MonoBehaviour
     // ============================================================
 
     private Coroutine showRoutine;
+
+    private bool hideInProgress;
+
+    private TutorialDialogueData queuedDatabase;
+    private string queuedDialogueId;
+    private float queuedDelay;
+    private bool hasQueuedDialogue;
+
     public bool IsVisible =>
     dialogueRoot != null &&
     dialogueRoot.gameObject.activeSelf;
@@ -81,6 +89,37 @@ public class TutorialDialogueView : MonoBehaviour
         TutorialDialogueData database,
         string dialogueId,
         float delay = 0f)
+    {
+        // If the previous dialogue is still
+        // playing its Out animation, wait.
+        if (hideInProgress)
+        {
+            queuedDatabase =
+                database;
+
+            queuedDialogueId =
+                dialogueId;
+
+            queuedDelay =
+                delay;
+
+            hasQueuedDialogue =
+                true;
+
+            return;
+        }
+
+        StartDialogue(
+            database,
+            dialogueId,
+            delay
+        );
+    }
+
+    private void StartDialogue(
+        TutorialDialogueData database,
+        string dialogueId,
+        float delay)
     {
         StopCurrentShow();
 
@@ -394,10 +433,21 @@ public class TutorialDialogueView : MonoBehaviour
     // HIDE
     // ============================================================
 
+
     public void Hide()
     {
         if (dialogueRoot == null)
             return;
+
+        if (!dialogueRoot.gameObject.activeSelf)
+            return;
+
+        // IMPORTANT:
+        // Don't interrupt or restart an existing Out animation.
+        if (hideInProgress)
+            return;
+
+        hideInProgress = true;
 
         if (dialogueAnimator == null)
         {
@@ -405,22 +455,31 @@ public class TutorialDialogueView : MonoBehaviour
             return;
         }
 
-        dialogueAnimator.ResetTrigger(
-            TR_In
-        );
+        dialogueAnimator.ResetTrigger(TR_In);
+        dialogueAnimator.ResetTrigger(TR_Out);
 
-        dialogueAnimator.ResetTrigger(
-            TR_Out
-        );
-
-        dialogueAnimator.SetTrigger(
-            TR_Out
-        );
+        dialogueAnimator.SetTrigger(TR_Out);
     }
+
 
     public void HideImmediate()
     {
         StopCurrentShow();
+
+        hideInProgress =
+            false;
+
+        hasQueuedDialogue =
+            false;
+
+        queuedDatabase =
+            null;
+
+        queuedDialogueId =
+            null;
+
+        queuedDelay =
+            0f;
 
         if (dialogueRoot == null)
             return;
@@ -439,10 +498,62 @@ public class TutorialDialogueView : MonoBehaviour
         if (dialogueRoot == null)
             return;
 
+        if (!hideInProgress)
+            return;
+
+        hideInProgress =
+            false;
+
         animatedText?.ClearAll();
 
         dialogueRoot.gameObject.SetActive(
             false
+        );
+
+        // If another dialogue requested playback
+        // while Out was running, start it only now.
+        if (hasQueuedDialogue)
+        {
+            StartCoroutine(
+                PlayQueuedDialogueNextFrame()
+            );
+        }
+    }
+
+    private IEnumerator PlayQueuedDialogueNextFrame()
+    {
+        // Let the Animator fully finish
+        // the previous Out state.
+        yield return null;
+
+        if (!hasQueuedDialogue)
+            yield break;
+
+        TutorialDialogueData database =
+            queuedDatabase;
+
+        string dialogueId =
+            queuedDialogueId;
+
+        float delay =
+            queuedDelay;
+
+        queuedDatabase =
+            null;
+
+        queuedDialogueId =
+            null;
+
+        queuedDelay =
+            0f;
+
+        hasQueuedDialogue =
+            false;
+
+        StartDialogue(
+            database,
+            dialogueId,
+            delay
         );
     }
 

@@ -10,6 +10,12 @@ using Unity.Advertisement.IosSupport;
 
 public class SplashScreenController : MonoBehaviour
 {
+    [Header("Shader Preload")]
+    [SerializeField]
+    private ShaderPreloader shaderPreloader;
+
+    private Coroutine shaderWarmupRoutine;
+
     [Header("Connection Lost Popup")]
     [SerializeField] private PrefabLibrary prefabLibrary;
     [SerializeField] private Transform popupContainer;
@@ -100,7 +106,19 @@ public class SplashScreenController : MonoBehaviour
             );
 
         // --------------------------------
-        // 3. INTERNET CHECK FIRST
+        // 3. SHADER PREWARM
+        // --------------------------------
+
+        if (shaderPreloader != null)
+        {
+            shaderWarmupRoutine =
+                StartCoroutine(
+                    shaderPreloader.Prewarm()
+                );
+        }
+
+        // --------------------------------
+        // 4. INTERNET CHECK FIRST
         // --------------------------------
         //
         // Boot stops here while offline.
@@ -116,7 +134,7 @@ public class SplashScreenController : MonoBehaviour
         );
 
         // --------------------------------
-        // 4. CREATE AD MANAGER
+        // 5. CREATE AD MANAGER
         // --------------------------------
         //
         // Only create network-dependent services
@@ -131,7 +149,7 @@ public class SplashScreenController : MonoBehaviour
         }
 
         // --------------------------------
-        // 5. SESSION MUSIC PREWARM
+        // 6. SESSION MUSIC PREWARM
         // --------------------------------
 
         if (AudioManager.Instance != null)
@@ -143,7 +161,7 @@ public class SplashScreenController : MonoBehaviour
         }
 
         // --------------------------------
-        // 6. FIREBASE + REMOTE CONFIG
+        // 7. FIREBASE + REMOTE CONFIG
         // --------------------------------
 
         FirebaseInitializer.WaitForFirebase(
@@ -178,7 +196,7 @@ public class SplashScreenController : MonoBehaviour
         );
 
         // --------------------------------
-        // 7. CONTINUE NORMAL BOOT FLOW
+        // 8. CONTINUE NORMAL BOOT FLOW
         // --------------------------------
 
         yield return StartCoroutine(
@@ -285,7 +303,21 @@ public class SplashScreenController : MonoBehaviour
 
         FirebaseInitializer.BootComplete = true;
 
-        // Load main scene with progress
+        // ========================================================
+        // MAKE SURE SHADERS ARE READY
+        // ========================================================
+
+        if (shaderWarmupRoutine != null)
+        {
+            yield return shaderWarmupRoutine;
+
+            shaderWarmupRoutine = null;
+        }
+
+        FirebaseInitializer.BootComplete =
+            true;
+
+        // Now load Main.
         yield return StartCoroutine(
             LoadMainSceneWithProgress()
         );

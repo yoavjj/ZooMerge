@@ -29,6 +29,11 @@ public class PopupManager : SfxBehaviourTirgger
 
     private GameObject connectionLostPopupInstance;
 
+    private const string TUTORIAL_WIN_POPUP =
+    "TutorialWinPopup";
+
+    private GameObject tutorialWinPopupInstance;
+
     public static event Action OnForceClosePausePopup;
 
     [SerializeField] private BallSpawner ballSpawner;
@@ -222,6 +227,13 @@ public class PopupManager : SfxBehaviourTirgger
 
     public void ShowEndLvlPopup(GameOverReason reason)
     {
+        // Tutorial victory is handled separately.
+        if (TutorialController.IsActive &&
+            reason == GameOverReason.Won)
+        {
+            return;
+        }
+
         isSessionActive = false;
 
         ForceClosePausePopup();
@@ -281,6 +293,9 @@ public class PopupManager : SfxBehaviourTirgger
 
     public void ShowEnemyDefeatedMessage()
     {
+        if (TutorialController.IsActive)
+            return;
+
         ForceClosePausePopup();
 
         if (winLosePopupRoutine != null)
@@ -946,6 +961,65 @@ public class PopupManager : SfxBehaviourTirgger
         );
 
         return true;
+    }
+
+    // ============================================================
+    // TUTORIAL WIN POPUP
+    // ============================================================
+
+    public void ShowTutorialWinPopup()
+    {
+        if (!TutorialController.IsActive)
+            return;
+
+        // Prevent duplicate popup instances.
+        if (tutorialWinPopupInstance != null)
+            return;
+
+        isSessionActive = false;
+
+        ForceClosePausePopup();
+
+        CircleDragInput.Instance?.DisableInput();
+
+        if (prefabLibrary == null)
+        {
+            Debug.LogError(
+                "[PopupManager] PrefabLibrary is missing."
+            );
+
+            return;
+        }
+
+        GameObject prefab =
+            prefabLibrary.GetRaw(TUTORIAL_WIN_POPUP);
+
+        if (prefab == null)
+        {
+            Debug.LogError(
+                "[PopupManager] TutorialWinPopup was not found."
+            );
+
+            return;
+        }
+
+        tutorialWinPopupInstance =
+            Instantiate(prefab, transform);
+
+        if (tutorialWinPopupInstance.transform
+            is RectTransform rect)
+        {
+            StretchToParent(rect);
+        }
+
+        tutorialWinPopupInstance.transform
+            .SetAsLastSibling();
+
+        tutorialWinPopupInstance.SetActive(true);
+
+        Debug.Log(
+            "[PopupManager] Tutorial Win Popup opened."
+        );
     }
 }
 

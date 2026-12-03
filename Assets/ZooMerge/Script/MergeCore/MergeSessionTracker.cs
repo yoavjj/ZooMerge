@@ -38,22 +38,56 @@ public class MergeSessionTracker : MonoBehaviour
 
     private void OnEnable()
     {
-        BallEventManager.OnBallMerged += HandleBallMerged;
-        BallEventManager.OnResetCounters += HandleResetCounters;
+        BallEventManager.OnResetCounters +=
+            HandleResetCounters;
+
+        TutorialController.TutorialStateChanged +=
+            HandleTutorialStateChanged;
+
+        // Set the correct initial state.
+        HandleTutorialStateChanged(
+            TutorialController.IsActive
+        );
     }
 
     private void OnDisable()
     {
-        BallEventManager.OnBallMerged -= HandleBallMerged;
-        BallEventManager.OnResetCounters -= HandleResetCounters;
+        BallEventManager.OnResetCounters -=
+            HandleResetCounters;
+
+        TutorialController.TutorialStateChanged -=
+            HandleTutorialStateChanged;
+
+        BallEventManager.OnBallMerged -=
+            HandleBallMerged;
     }
 
-    private void HandleBallMerged(BallInfo merged)
+    private void HandleTutorialStateChanged(
+    bool tutorialActive)
     {
-        if (isRestoring || merged == null)
+        // Always remove first so we can never
+        // accidentally subscribe twice.
+        BallEventManager.OnBallMerged -=
+            HandleBallMerged;
+
+        if (tutorialActive)
             return;
 
-        BallType type = merged.Type;
+        BallEventManager.OnBallMerged +=
+            HandleBallMerged;
+    }
+
+    private void HandleBallMerged(
+        BallInfo merged)
+    {
+        if (isRestoring ||
+            merged == null)
+        {
+            return;
+        }
+
+        BallType type =
+            merged.Type;
 
         if (!counters.ContainsKey(type))
         {
