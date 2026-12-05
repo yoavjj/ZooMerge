@@ -21,81 +21,30 @@ public class AddressableInstantiator : MonoBehaviour
 
     // Spawn any addressable prefab (keeps this class generic)
 
+
     public IEnumerator PrewarmAssetAsync(
-    AssetReferenceGameObject prefabRef,
-    Vector3 worldPosition,
-    Transform parentOverride,
-    Action<GameObject> onReady)
+        AssetReferenceGameObject prefabRef,
+        Vector3 worldPosition,
+        Transform parentOverride,
+        Action<GameObject> onReady)
     {
-        if (prefabRef == null)
+        if (prefabRef == null ||
+            !prefabRef.RuntimeKeyIsValid())
         {
             onReady?.Invoke(null);
             yield break;
         }
-
-        // --------------------------------
-        // DOWNLOAD DEPENDENCIES
-        // --------------------------------
-
-        var sizeHandle =
-            Addressables.GetDownloadSizeAsync(prefabRef);
-
-        yield return sizeHandle;
-
-        if (sizeHandle.Status !=
-            AsyncOperationStatus.Succeeded)
-        {
-            Debug.LogError(
-                "[AddressableInstantiator] " +
-                "Failed to get download size."
-            );
-
-            Addressables.Release(sizeHandle);
-            onReady?.Invoke(null);
-            yield break;
-        }
-
-        long downloadSize =
-            sizeHandle.Result;
-
-        Addressables.Release(sizeHandle);
-
-        if (downloadSize > 0)
-        {
-            var downloadHandle =
-                Addressables.DownloadDependenciesAsync(
-                    prefabRef
-                );
-
-            yield return downloadHandle;
-
-            if (downloadHandle.Status !=
-                AsyncOperationStatus.Succeeded)
-            {
-                Debug.LogError(
-                    "[AddressableInstantiator] " +
-                    "Failed to download dependencies."
-                );
-
-                Addressables.Release(downloadHandle);
-                onReady?.Invoke(null);
-                yield break;
-            }
-
-            Addressables.Release(downloadHandle);
-        }
-
-        // --------------------------------
-        // PRE-INSTANTIATE
-        // --------------------------------
 
         Transform parent =
             parentOverride != null
                 ? parentOverride
                 : _container;
 
+        // Let Addressables handle dependencies
+        // without blocking the main thread.
         var spawnHandle =
-            prefabRef.InstantiateAsync(
+            Addressables.InstantiateAsync(
+                prefabRef,
                 worldPosition,
                 Quaternion.identity,
                 parent
@@ -108,34 +57,33 @@ public class AddressableInstantiator : MonoBehaviour
         {
             Debug.LogError(
                 "[AddressableInstantiator] " +
-                "Prewarm instantiate failed."
+                $"Prewarm failed: {spawnHandle.OperationException}"
             );
 
             Addressables.Release(spawnHandle);
+
             onReady?.Invoke(null);
             yield break;
         }
 
-        GameObject go =
-            spawnHandle.Result;
+        GameObject go = spawnHandle.Result;
 
         var release =
             go.GetComponent<ReleaseOnDestroy>();
 
         if (release == null)
+        {
             release =
                 go.AddComponent<ReleaseOnDestroy>();
+        }
 
         release.handle = spawnHandle;
 
-        // Important:
-        // all expensive Awake/OnEnable/Spine initialization
-        // has already happened before gameplay transition.
         go.SetActive(false);
 
         onReady?.Invoke(go);
     }
-    
+
     public void SpawnAssetAtAsync(AssetReferenceGameObject prefabRef, Vector3 worldPosition)
     {
         if (_isSpawning || prefabRef == null) return;

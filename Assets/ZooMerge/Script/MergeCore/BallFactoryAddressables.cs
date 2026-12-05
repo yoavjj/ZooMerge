@@ -284,4 +284,106 @@ public class BallFactoryAddressables : MonoBehaviour, IBallFactory
 
         onReady?.Invoke(result);
     }
+
+
+    // ============================================================
+    // ASYNC BALL PREWARM
+    // ============================================================
+
+    public IEnumerator PrewarmBall(
+        BallSet.Entry entry,
+        Vector3 position,
+        Transform parentOverride,
+        Action<SpawnedBall> onReady)
+    {
+        SpawnedBall result = default;
+
+        if (entry == null ||
+            entry.prefab == null ||
+            instantiator == null)
+        {
+            onReady?.Invoke(result);
+            yield break;
+        }
+
+        GameObject go = null;
+
+        yield return instantiator.PrewarmAssetAsync(
+            entry.prefab,
+            position,
+            parentOverride,
+            instance => go = instance
+        );
+
+        if (go == null)
+        {
+            onReady?.Invoke(result);
+            yield break;
+        }
+
+        // Give Unity another frame before component setup.
+        yield return null;
+
+        var info =
+            go.GetComponent<BallInfo>();
+
+        var controller =
+            go.GetComponentInChildren<
+                CircleDropController
+            >(true);
+
+        var animator =
+            go.GetComponentInChildren<
+                Animator
+            >(true);
+
+        if (info == null ||
+            controller == null ||
+            animator == null)
+        {
+            Debug.LogError(
+                "[BallFactory] Missing required " +
+                "components on prewarmed ball."
+            );
+
+            Despawn(go);
+
+            onReady?.Invoke(result);
+            yield break;
+        }
+
+        var physics =
+            ballSet.GetPhysicsFor(entry);
+
+        if (physics != null)
+        {
+            info.Setup(
+                entry.level,
+                entry.type,
+                physics.finalLinearDamping,
+                physics.finalAngularDamping,
+                physics.gravityStart,
+                physics.gravityEnd,
+                physics.uniformScale
+            );
+        }
+
+        result.root = go;
+        result.info = info;
+        result.controller = controller;
+        result.animator = animator;
+
+        result.allRigidbodies =
+            go.GetComponentsInChildren<Rigidbody2D>(
+                true
+            );
+
+        result.allColliders =
+            go.GetComponentsInChildren<Collider2D>(
+                true
+            );
+
+        onReady?.Invoke(result);
+    }
+
 }

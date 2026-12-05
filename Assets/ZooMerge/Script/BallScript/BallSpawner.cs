@@ -1,6 +1,7 @@
 using UnityEngine;
 using UnityEngine.AddressableAssets;
 using static BallFactoryAddressables;
+using System.Collections;
 
 public class BallSpawner : MonoBehaviour
 {
@@ -329,6 +330,7 @@ public class BallSpawner : MonoBehaviour
         PrepareStandbyPreview();
     }
 
+
     private bool PromotePreviewToActive(float? overrideX)
     {
         if (!CanSpawnActiveBall())
@@ -340,30 +342,33 @@ public class BallSpawner : MonoBehaviour
             !IsEntryAllowedForCurrentMode(queuedEntry))
         {
             Debug.LogWarning(
-                "[BallSpawner] Invalid or no-longer-selected preview; " +
-                "attempting filtered fallback."
+                "[BallSpawner] Invalid or no-longer-selected " +
+                "preview; attempting filtered fallback."
             );
 
             ClearPreview();
+
             return SpawnCircleInternal(overrideX);
         }
 
-        float scale = picker.GetScaleForEntry(queuedEntry);
-        previewGo.transform.localScale = Vector3.one * scale;
+        // ========================================================
+        // CALCULATE ACTIVE BALL POSITION
+        // ========================================================
 
-        SetPreviewMode(previewBall, false);
-
-        Vector3 pos = spawnPoint != null
-            ? spawnPoint.position
-            : transform.position;
+        Vector3 pos =
+            spawnPoint != null
+                ? spawnPoint.position
+                : transform.position;
 
         if (overrideX.HasValue)
             pos.x = overrideX.Value;
 
-        previewGo.transform.position = pos;
-
         Transform spawnContainer =
             CircleDragInput.Instance?.spawnContainer;
+
+        // ========================================================
+        // MOVE BEFORE ACTIVATING
+        // ========================================================
 
         if (spawnContainer != null)
         {
@@ -373,12 +378,36 @@ public class BallSpawner : MonoBehaviour
             );
         }
 
+        previewGo.transform.position = pos;
+
+        float scale =
+            picker.GetScaleForEntry(queuedEntry);
+
+        previewGo.transform.localScale =
+            Vector3.one * scale;
+
+        // ========================================================
+        // ACTIVATE ONLY AT THE FINAL POSITION
+        // ========================================================
+
+        if (!previewGo.activeSelf)
+        {
+            previewGo.SetActive(true);
+        }
+
+        SetPreviewMode(previewBall, false);
+
+        // ========================================================
+        // ACTIVE BALL ANIMATION
+        // ========================================================
+
         Animator anim = previewBall.animator;
 
         if (anim != null)
         {
             anim.ResetTrigger("Merged");
             anim.ResetTrigger("New");
+
             anim.SetTrigger("Hover");
         }
 
@@ -387,9 +416,16 @@ public class BallSpawner : MonoBehaviour
         if (controller != null)
         {
             controller.PrepareForDrag();
-            CircleDragInput.Instance?.SetActiveBall(controller);
+
+            CircleDragInput.Instance?
+                .SetActiveBall(controller);
+
             controller.PlayIntroNew();
         }
+
+        // ========================================================
+        // CLEAR PREVIEW REFERENCES
+        // ========================================================
 
         previewGo = null;
         previewBall = default;
@@ -397,6 +433,7 @@ public class BallSpawner : MonoBehaviour
 
         return true;
     }
+
 
     private void SetPreviewMode(SpawnedBall ball, bool on)
     {
@@ -611,5 +648,148 @@ public class BallSpawner : MonoBehaviour
         return
             picker != null &&
             picker.IsEntryAllowed(entry);
+    }
+
+
+
+    private IEnumerator PrepareNextPreviewAsync()
+    {
+        ClearPreview();
+
+        if (previewContainer == null ||
+            BallFactoryAddressables.Instance == null)
+        {
+            yield break;
+        }
+
+        if (!TryGetNextEntry(
+                out BallSet.Entry entry,
+                out lastPickWhy))
+        {
+            yield break;
+        }
+
+        SpawnedBall result = default;
+
+        yield return BallFactoryAddressables.Instance
+            .PrewarmBall(
+                entry,
+                previewContainer.position,
+                previewContainer,
+                ball => result = ball
+            );
+
+        if (!result.IsValid)
+        {
+            Debug.LogError(
+                "[BallSpawner] Async preview failed."
+            );
+
+            yield break;
+        }
+
+        previewBall = result;
+        previewGo = result.root;
+        queuedEntry = entry;
+
+        SetPreviewMode(previewBall, true);
+
+        previewGo.transform.localScale =
+            Vector3.one * previewScale;
+
+        // PREWARM ONLY.
+        // Do not display or animate the ball yet.
+        previewGo.SetActive(false);
+    }
+
+
+
+    private IEnumerator PrepareStandbyPreviewAsync()
+    {
+        if (IsPrepared(standbyBall, standbyEntry))
+            yield break;
+
+        ClearStandbyPreview();
+
+        if (previewContainer == null ||
+            BallFactoryAddressables.Instance == null)
+        {
+            yield break;
+        }
+
+        if (!TryGetNextEntry(
+                out BallSet.Entry entry,
+                out string why))
+        {
+            Debug.LogWarning(
+                $"[BallSpawner] Standby failed: {why}"
+            );
+
+            yield break;
+        }
+
+        SpawnedBall result = default;
+
+        yield return BallFactoryAddressables.Instance
+            .PrewarmBall(
+                entry,
+                previewContainer.position,
+                previewContainer,
+                ball => result = ball
+            );
+
+        if (!result.IsValid)
+        {
+            Debug.LogError(
+                "[BallSpawner] Async standby failed."
+            );
+
+            yield break;
+        }
+
+        standbyBall = result;
+        standbyGo = result.root;
+        standbyEntry = entry;
+
+        SetPreviewMode(standbyBall, true);
+
+        standbyGo.transform.localScale =
+            Vector3.one * previewScale;
+
+        standbyGo.SetActive(false);
+    }
+
+
+    public IEnumerator EnsureSessionWarmAsync()
+    {
+        warmedUp = true;
+
+        // ========================================================
+        // FRAME A — PREVIEW
+        // ========================================================
+
+        if (!IsPrepared(previewBall, queuedEntry))
+        {
+            yield return PrepareNextPreviewAsync();
+        }
+
+        // Allow a rendered frame between the two operations.
+        yield return null;
+
+        // ========================================================
+        // FRAME B — STANDBY
+        // ========================================================
+
+        if (!IsPrepared(standbyBall, standbyEntry))
+        {
+            yield return PrepareStandbyPreviewAsync();
+        }
+
+        yield return null;
+
+        Debug.Log(
+            $"[BallSpawner] Async warmup finished. " +
+            $"Session ready: {IsSessionWarm}"
+        );
     }
 }

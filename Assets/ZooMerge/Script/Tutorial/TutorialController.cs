@@ -25,6 +25,9 @@ public class TutorialController : MonoBehaviour
             "the player's first successful merge."
         )]
         public bool hideOnFirstMerge;
+
+        [Header("Beam Intro")]
+        public bool playBeamIntro;
     }
 
     public static bool IsActive { get; private set; }
@@ -45,6 +48,10 @@ public class TutorialController : MonoBehaviour
     [Header("Refs")]
     [SerializeField] private BallSpawner ballSpawner;
     [SerializeField] private BallSet ballSet;
+
+    [Header("Tutorial Beam")]
+    [SerializeField]
+    private SpaceshipSkinRevealAnimator beamAnimator;
 
     [Header("Tutorial Intro")]
     [SerializeField] private PrefabLibrary prefabLibrary;
@@ -134,6 +141,7 @@ public class TutorialController : MonoBehaviour
             HandleTutorialEnemyDeathFinished;
     }
 
+
     private IEnumerator Start()
     {
         if (!IsActive)
@@ -156,6 +164,13 @@ public class TutorialController : MonoBehaviour
         );
 
         CircleDragInput.Instance.DisableInput();
+        ballSpawner?.SetPreviewVisible(false);
+
+        // ============================================================
+        // PREPARE SPACESHIP FOR TUTORIAL
+        // ============================================================
+
+        beamAnimator?.PrepareTutorialMode();
 
         // ============================================================
         // OPTIONAL INTRO
@@ -179,27 +194,20 @@ public class TutorialController : MonoBehaviour
         // GAMEPLAY TUTORIAL
         // ============================================================
 
-        StartTutorial();
+        yield return StartTutorial();
     }
 
-    private void StartTutorial()
+
+
+    private IEnumerator StartTutorial()
     {
-        if (ballSpawner == null)
+        if (ballSpawner == null || ballSet == null)
         {
             Debug.LogError(
-                "[TutorialController] BallSpawner is missing."
+                "[TutorialController] Missing references."
             );
 
-            return;
-        }
-
-        if (ballSet == null)
-        {
-            Debug.LogError(
-                "[TutorialController] BallSet is missing."
-            );
-
-            return;
+            yield break;
         }
 
         BallSet.Entry entry =
@@ -211,26 +219,22 @@ public class TutorialController : MonoBehaviour
         if (entry == null)
         {
             Debug.LogError(
-                $"[TutorialController] Could not find " +
-                $"{tutorialBallType} level {tutorialBallLevel}."
+                "[TutorialController] Tutorial ball missing."
             );
 
-            return;
+            yield break;
         }
 
         BallSet.EnemyEntry enemyEntry =
-    ballSet.GetEnemyEntryById(
-        tutorialEnemyId
-    );
+            ballSet.GetEnemyEntryById(tutorialEnemyId);
 
         if (enemyEntry == null)
         {
             Debug.LogError(
-                $"[TutorialController] Could not find " +
-                $"tutorial enemy ID {tutorialEnemyId}."
+                "[TutorialController] Tutorial enemy missing."
             );
 
-            return;
+            yield break;
         }
 
         tutorialScorePopupClaimed = false;
@@ -240,9 +244,9 @@ public class TutorialController : MonoBehaviour
         tutorialEnemyDeathFinished = false;
         defeatedTutorialEnemy = null;
 
-        // --------------------------------
-        // CLEAN NORMAL GAME STATE
-        // --------------------------------
+        // ============================================================
+        // FRAME A — CLEAN GAME STATE
+        // ============================================================
 
         CircleDragInput.Instance.DisableInput();
         CircleDragInput.Instance.ClearSpawnContainer();
@@ -253,37 +257,104 @@ public class TutorialController : MonoBehaviour
             keepUI: false
         );
 
-        // --------------------------------
-        // FORCE TUTORIAL BALL
-        // --------------------------------
+        yield return null;
+
+        // ============================================================
+        // FRAME B — FORCE TUTORIAL BALL
+        // ============================================================
+
+        ballSpawner.SetPreviewVisible(false);
 
         ballSpawner.SetForcedEntry(entry);
 
+        yield return null;
+
+        // ============================================================
+        // ASYNC BALL WARMUP
+        // ============================================================
+
+        yield return ballSpawner.EnsureSessionWarmAsync();
+
+        // Never enter the synchronous fallback
+        // if asynchronous preparation failed.
+        if (!ballSpawner.IsSessionWarm)
+        {
+            Debug.LogError(
+                "[TutorialController] Ball warmup failed."
+            );
+
+            yield break;
+        }
+
+        yield return null;
+
+        // ============================================================
+        // ASYNC ENEMY WARMUP
+        // ============================================================
+
+        if (TutorialEnemyEnabled)
+        {
+            EnemySpawner.Instance.WarmupEnemy(
+                tutorialEnemyId
+            );
+
+            yield return new WaitUntil(
+                () => !EnemySpawner.Instance
+                    .IsWarmingEnemy(tutorialEnemyId)
+            );
+
+            if (!EnemySpawner.Instance
+                    .IsEnemyWarm(tutorialEnemyId))
+            {
+                Debug.LogError(
+                    "[TutorialController] Enemy warmup failed."
+                );
+
+                yield break;
+            }
+        }
+
+        yield return null;
+
+        // ============================================================
+        // START SESSION USING PREWARMED OBJECTS
+        // ============================================================
+
+        // ============================================================
+        // REVEAL GAMEPLAY
+        // ============================================================
+
+        // Everything is already prewarmed.
         ballSpawner.SetPreviewVisible(true);
-        ballSpawner.EnsureSessionWarm();
 
-        // --------------------------------
-        // START TUTORIAL SESSION
-        // --------------------------------
-
+        // Promote the first ball and reveal the second.
         ballSpawner.BeginSession();
 
-        BallEventManager.ResetMidLevelLossFlag();
+        // Play the spaceship beam intro.
+        beamAnimator?.PlayTutorialIntro();
 
+        yield return null;
+
+        BallEventManager.ResetMidLevelLossFlag();
         BallEventManager.RaiseSessionStarted();
 
-        // --------------------------------
+        yield return null;
+
+        // ============================================================
         // FIRST TUTORIAL INSTRUCTION
-        // --------------------------------
+        // ============================================================
 
         dialogueSequenceRoutine =
             StartCoroutine(
                 PlayTutorialDialogueSequence()
             );
 
-        // --------------------------------
-        // SPAWN TUTORIAL ENEMY
-        // --------------------------------
+        yield return null;
+
+        // ============================================================
+        // ACTIVATE PREWARMED ENEMY
+        // ============================================================
+
         if (TutorialEnemyEnabled)
         {
             EnemySpawner.Instance.SpawnEnemy(
@@ -291,19 +362,13 @@ public class TutorialController : MonoBehaviour
                 delayTutorialEnemyEnter
             );
         }
-        else
-        {
-            Debug.Log(
-                "[TutorialController] Tutorial enemy and enemy UI are blocked."
-            );
-        }
 
         Debug.Log(
-            $"[TutorialController] Tutorial started. " +
-            $"Ball: {entry.type} L{entry.level}. " +
-            $"Enemy ID: {tutorialEnemyId}."
+            "[TutorialController] Tutorial started " +
+            "using asynchronously prewarmed assets."
         );
     }
+
 
     private IEnumerator PlayTutorialIntro()
     {
@@ -426,10 +491,6 @@ public class TutorialController : MonoBehaviour
                         step.delayBefore
                     );
             }
-
-            // ========================================================
-            // SHOW DIALOGUE
-            // ========================================================
 
             // ========================================================
             // OPTIONAL MERGE WAIT

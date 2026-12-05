@@ -43,6 +43,11 @@ public class SpaceshipSkinRevealAnimator : SfxBehaviourTirgger
     [SerializeField] private string revealTrigger = "Reveal";
     [SerializeField] private string rejectTrigger = "Reject";
     [SerializeField] private string releaseTrigger = "Release";
+    [SerializeField] private string tutorialTrigger = "Tutorial";
+
+    [SerializeField]
+    private string tutorialIntroState =
+    "SpaceshipSkinAnimation_Intro_Tutorial";
 
     public event Action ReleaseFinished;
 
@@ -505,6 +510,35 @@ public class SpaceshipSkinRevealAnimator : SfxBehaviourTirgger
 
         if (targetRenderer != null)
             targetRenderer.sprite = sprite;
+    }
+
+    // ============================================================
+    // TUTORIAL INTRO
+    // ============================================================
+
+    public void PlayTutorialIntro()
+    {
+        if (revealAnimator == null)
+            return;
+
+        revealAnimator.Play(
+            tutorialIntroState,
+            0,
+            0f
+        );
+    }
+
+    // ============================================================
+    // PREPARE TUTORIAL MODE
+    // ============================================================
+
+    public void PrepareTutorialMode()
+    {
+        if (revealAnimator == null)
+            return;
+
+        revealAnimator.ResetTrigger(tutorialTrigger);
+        revealAnimator.SetTrigger(tutorialTrigger);
     }
 
     private bool HasTarget()
