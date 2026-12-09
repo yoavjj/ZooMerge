@@ -19,6 +19,7 @@ public class PrefabLibrary : ScriptableObject
     [SerializeField] private List<Entry> entries = new();
 
     private Dictionary<string, GameObject> cache;
+    private TutorialWelcomePopup cachedTutorialWelcomePopup;
 
     private void OnEnable()
     {
@@ -36,6 +37,8 @@ public class PrefabLibrary : ScriptableObject
     {
         cache ??= new Dictionary<string, GameObject>();
         cache.Clear();
+
+        cachedTutorialWelcomePopup = null;
 
         if (entries == null)
             return;
@@ -60,6 +63,13 @@ public class PrefabLibrary : ScriptableObject
             }
 
             cache[entry.id] = entry.prefab;
+
+            // Cache once during library initialization.
+            if (entry.id == "TutorialWelcomePopup")
+            {
+                cachedTutorialWelcomePopup =
+                    entry.prefab.GetComponent<TutorialWelcomePopup>();
+            }
         }
     }
 
@@ -193,6 +203,26 @@ public class PrefabLibrary : ScriptableObject
         Debug.LogError(
             $"[PrefabLibrary] Prefab with id '{id}' " +
             $"does not have {nameof(TutorialIntroPopup)} on its root."
+        );
+
+        return null;
+    }
+
+    public TutorialWelcomePopup GetTutorialWelcomePopup(
+    string id)
+    {
+        if (cache == null)
+            RebuildCache();
+
+        if (id == "TutorialWelcomePopup" &&
+            cachedTutorialWelcomePopup != null)
+        {
+            return cachedTutorialWelcomePopup;
+        }
+
+        Debug.LogError(
+            $"[PrefabLibrary] TutorialWelcomePopup " +
+            $"component missing for ID '{id}'."
         );
 
         return null;

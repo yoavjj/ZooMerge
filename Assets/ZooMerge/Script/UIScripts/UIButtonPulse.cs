@@ -97,6 +97,11 @@ public class UIButtonPulse : MonoBehaviour
 
     public void StopPulse()
     {
+        StopPulse(true);
+    }
+
+    public void StopPulse(bool restoreBaseScale)
+    {
         if (pulseRoutine == null)
             return;
 
@@ -104,8 +109,10 @@ public class UIButtonPulse : MonoBehaviour
 
         pulseRoutine = null;
 
-        if (target != null)
+        if (restoreBaseScale && target != null)
+        {
             target.localScale = baseScale;
+        }
     }
 
     private void OnDisable()

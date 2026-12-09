@@ -135,12 +135,6 @@ public class TutorialController : MonoBehaviour
             !blockTutorialEnemy;
     }
 
-    private void OnEnable()
-    {
-        BallEventManager.OnEnemyDeathSpineEvent +=
-            HandleTutorialEnemyDeathFinished;
-    }
-
 
     private IEnumerator Start()
     {
@@ -677,6 +671,12 @@ public class TutorialController : MonoBehaviour
         tutorialVictoryStarted = true;
         tutorialEnemyDeathFinished = false;
 
+        BallEventManager.OnEnemyDeathSpineEvent -=
+        HandleTutorialEnemyDeathFinished;
+
+        BallEventManager.OnEnemyDeathSpineEvent +=
+            HandleTutorialEnemyDeathFinished;
+
         GameObject currentEnemyRoot =
         EnemySpawner.Instance?.CurrentEnemyRoot;
 
@@ -685,11 +685,14 @@ public class TutorialController : MonoBehaviour
                 ? currentEnemyRoot
                 : enemy;
 
-        Debug.Log(
-            $"[TutorialController] Waiting for death of: " +
-            $"{defeatedTutorialEnemy?.name}",
-            defeatedTutorialEnemy
-        );
+        if (defeatedTutorialEnemy != null)
+        {
+            Debug.Log(
+                $"[TutorialController] Waiting for death of: " +
+                $"{defeatedTutorialEnemy.name}",
+                defeatedTutorialEnemy
+            );
+        }
 
         // Stop further gameplay.
         CircleDragInput.Instance?.DisableInput();
@@ -718,17 +721,22 @@ public class TutorialController : MonoBehaviour
     private void HandleTutorialEnemyDeathFinished(
         GameObject enemyRoot)
     {
-        Debug.Log(
-            $"[TutorialController] Enemy death event received. " +
-            $"Received: {enemyRoot?.name}, " +
-            $"Expected: {defeatedTutorialEnemy?.name}"
-        );
-
-        if (!IsActive || !tutorialVictoryStarted)
+        // Ignore all normal gameplay events.
+        if (!IsActive ||
+            !tutorialVictoryStarted ||
+            tutorialEnemyDeathFinished)
+        {
             return;
+        }
 
+        // Unity-safe destroyed object validation.
         if (enemyRoot == null ||
-            enemyRoot != defeatedTutorialEnemy)
+            defeatedTutorialEnemy == null)
+        {
+            return;
+        }
+
+        if (enemyRoot != defeatedTutorialEnemy)
         {
             Debug.LogWarning(
                 "[TutorialController] Enemy root mismatch. " +
@@ -739,6 +747,13 @@ public class TutorialController : MonoBehaviour
         }
 
         tutorialEnemyDeathFinished = true;
+
+        // We no longer need the enemy reference.
+        defeatedTutorialEnemy = null;
+
+        // This is a one-time tutorial event.
+        BallEventManager.OnEnemyDeathSpineEvent -=
+            HandleTutorialEnemyDeathFinished;
 
         Debug.Log(
             "[TutorialController] Enemy death confirmed. " +
@@ -793,26 +808,57 @@ public class TutorialController : MonoBehaviour
         if (!IsActive)
             return;
 
+        // ============================================================
+        // REMOVE TUTORIAL EVENT LISTENERS
+        // ============================================================
+
+        BallEventManager.OnEnemyDeathSpineEvent -=
+            HandleTutorialEnemyDeathFinished;
+
         StopWaitingForFirstDropPress();
         StopWaitingForFirstMerge();
 
+        // ============================================================
+        // STOP TUTORIAL COROUTINES
+        // ============================================================
+
         if (dialogueSequenceRoutine != null)
         {
-            StopCoroutine(
-                dialogueSequenceRoutine
-            );
-
+            StopCoroutine(dialogueSequenceRoutine);
             dialogueSequenceRoutine = null;
         }
 
+        if (tutorialWinRoutine != null)
+        {
+            StopCoroutine(tutorialWinRoutine);
+            tutorialWinRoutine = null;
+        }
+
+        // ============================================================
+        // CLEAR TUTORIAL VICTORY STATE
+        // ============================================================
+
+        defeatedTutorialEnemy = null;
+
+        tutorialVictoryStarted = false;
+        tutorialEnemyDeathFinished = false;
+
+        tutorialScorePopupClaimed = false;
+        tutorialText7Shown = false;
+
+        // ============================================================
+        // CLEANUP INTRO
+        // ============================================================
+
         if (tutorialIntroInstance != null)
         {
-            Destroy(
-                tutorialIntroInstance.gameObject
-            );
-
+            Destroy(tutorialIntroInstance.gameObject);
             tutorialIntroInstance = null;
         }
+
+        // ============================================================
+        // RESTORE NORMAL GAME FLOW
+        // ============================================================
 
         ballSpawner?.ClearForcedEntry();
 

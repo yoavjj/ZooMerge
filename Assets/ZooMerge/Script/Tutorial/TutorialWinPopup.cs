@@ -1,19 +1,69 @@
 
+using System.Collections;
 using UnityEngine;
+using UnityEngine.UI;
 
 public class TutorialWinPopup : MonoBehaviour
 {
     [Header("Refs")]
-    [SerializeField] private PrefabLibrary prefabLibrary;
-    [SerializeField] private RectTransform popupContainer;
+    [SerializeField]
+    private PrefabLibrary prefabLibrary;
+
+    [SerializeField]
+    private RectTransform popupContainer;
+
+    [Header("Animator")]
+    [SerializeField]
+    private Animator animator;
+
+    [SerializeField]
+    private string mapTrigger = "Map";
+
+    [SerializeField]
+    private string outMapTrigger = "Out_Map";
+
+    [Header("Map Timing")]
+    [SerializeField, Min(0f)]
+    private float outMapDelay = 4f;
+
+    [SerializeField, Min(0f)]
+    private float destroyPopupDelay = 0.5f;
+
+    [Header("Continue Button")]
+    [SerializeField]
+    private Button continueButton;
+
+    [SerializeField]
+    private RectTransform buttonScaleTarget;
 
     [SerializeField]
     private UIButtonPulse buttonPulse;
 
+    [Header("Button Scale Out")]
+    [SerializeField, Min(0f)]
+    private float buttonScaleOutDuration = 0.25f;
+
+    [SerializeField]
+    private AnimationCurve buttonScaleOutCurve =
+        AnimationCurve.EaseInOut(
+            0f, 0f,
+            1f, 1f
+        );
+
     private const string TUTORIAL_WELCOME_POPUP =
         "TutorialWelcomePopup";
 
-    private GameObject welcomePopupInstance;
+    private TutorialWelcomePopup welcomePopupInstance;
+
+    private Coroutine buttonScaleOutRoutine;
+
+    private Coroutine outMapRoutine;
+    private Coroutine destroyPopupRoutine;
+
+    private bool mapStarted;
+    private bool tutorialFinished;
+
+    private bool welcomePopupOpened;
 
     // ============================================================
     // BUTTON EVENT
@@ -22,8 +72,11 @@ public class TutorialWinPopup : MonoBehaviour
     public void OpenTutorialWelcomePopup()
     {
         // Prevent duplicate popup instances.
-        if (welcomePopupInstance != null)
+        if (welcomePopupOpened ||
+            welcomePopupInstance != null)
+        {
             return;
+        }
 
         if (prefabLibrary == null)
         {
@@ -43,15 +96,24 @@ public class TutorialWinPopup : MonoBehaviour
             return;
         }
 
-        GameObject prefab =
-            prefabLibrary.GetRaw(
+        if (animator == null)
+        {
+            Debug.LogError(
+                "[TutorialWinPopup] Animator is missing."
+            );
+
+            return;
+        }
+
+        // Retrieve the cached typed prefab.
+        TutorialWelcomePopup prefab =
+            prefabLibrary.GetTutorialWelcomePopup(
                 TUTORIAL_WELCOME_POPUP
             );
 
         if (prefab == null)
             return;
 
-        // Instantiate inside the local popup container.
         welcomePopupInstance =
             Instantiate(
                 prefab,
@@ -68,13 +130,252 @@ public class TutorialWinPopup : MonoBehaviour
         welcomePopupInstance.transform
             .SetAsLastSibling();
 
-        welcomePopupInstance.SetActive(true);
+        // Register callback before activating.
+        welcomePopupInstance.Initialize(
+            HandleWelcomePopupClosed
+        );
 
-        buttonPulse?.StopPulse();
+        welcomePopupInstance.gameObject
+            .SetActive(true);
+
+        welcomePopupOpened = true;
+
+        // Only hide the button after opening
+        // the Welcome Popup successfully.
+        HideContinueButton();
 
         Debug.Log(
             "[TutorialWinPopup] TutorialWelcomePopup opened."
         );
+    }
+
+    // ============================================================
+    // BUTTON SCALE OUT
+    // ============================================================
+
+    public void HideContinueButton()
+    {
+        if (continueButton != null)
+        {
+            continueButton.interactable = false;
+        }
+
+        // Stop pulsing without resetting scale.
+        buttonPulse?.StopPulse(false);
+
+        if (buttonScaleTarget == null)
+            return;
+
+        if (buttonScaleOutRoutine != null)
+            return;
+
+        if (buttonScaleOutDuration <= 0f)
+        {
+            buttonScaleTarget.localScale =
+                Vector3.zero;
+
+            return;
+        }
+
+        buttonScaleOutRoutine =
+            StartCoroutine(
+                ScaleOutButtonRoutine()
+            );
+    }
+
+    private IEnumerator ScaleOutButtonRoutine()
+    {
+        Vector3 startScale =
+            buttonScaleTarget.localScale;
+
+        float duration =
+            buttonScaleOutDuration;
+
+        float elapsed = 0f;
+
+        while (elapsed < duration)
+        {
+            elapsed += Time.unscaledDeltaTime;
+
+            float normalized =
+                Mathf.Clamp01(
+                    elapsed / duration
+                );
+
+            float eased =
+                buttonScaleOutCurve.Evaluate(
+                    normalized
+                );
+
+            buttonScaleTarget.localScale =
+                Vector3.LerpUnclamped(
+                    startScale,
+                    Vector3.zero,
+                    eased
+                );
+
+            yield return null;
+        }
+
+        buttonScaleTarget.localScale =
+            Vector3.zero;
+
+        buttonScaleOutRoutine = null;
+    }
+
+    // ============================================================
+    // WELCOME POPUP FINISHED
+    // ============================================================
+
+    private void HandleWelcomePopupClosed()
+    {
+        welcomePopupInstance = null;
+
+        PlayMap();
+    }
+
+    // ============================================================
+    // MAP ANIMATION
+    // ============================================================
+
+    public void PlayMap()
+    {
+        if (animator == null ||
+            string.IsNullOrEmpty(mapTrigger))
+        {
+            return;
+        }
+
+        animator.ResetTrigger(
+            mapTrigger
+        );
+
+        animator.SetTrigger(
+            mapTrigger
+        );
+
+        Debug.Log(
+            "[TutorialWinPopup] Map animation triggered."
+        );
+    }
+
+    public void AE_PlayOutMap()
+    {
+        if (tutorialFinished ||
+            outMapRoutine != null)
+        {
+            return;
+        }
+
+        if (animator == null ||
+            string.IsNullOrEmpty(outMapTrigger))
+        {
+            return;
+        }
+
+        outMapRoutine =
+            StartCoroutine(PlayOutMapAfterDelay());
+    }
+
+    private IEnumerator PlayOutMapAfterDelay()
+    {
+        // Keep the map visible for the configured duration.
+        yield return new WaitForSecondsRealtime(
+            outMapDelay
+        );
+
+        outMapRoutine = null;
+
+        if (tutorialFinished || animator == null)
+            yield break;
+
+        animator.ResetTrigger(mapTrigger);
+        animator.ResetTrigger(outMapTrigger);
+
+        animator.SetTrigger(outMapTrigger);
+
+        Debug.Log(
+            "[TutorialWinPopup] Out_Map animation triggered."
+        );
+    }
+
+    // ============================================================
+    // TUTORIAL COMPLETION
+    // ============================================================
+
+    // Animation Event:
+    // Call at the end of the Out_Map animation.
+    public void AE_FinishTutorialAndOpenMainMenu()
+    {
+        if (tutorialFinished)
+            return;
+
+        if (PopupManager.Instance == null)
+        {
+            Debug.LogError(
+                "[TutorialWinPopup] PopupManager is missing."
+            );
+
+            return;
+        }
+
+        if (TutorialController.IsActive &&
+            TutorialController.Instance == null)
+        {
+            Debug.LogError(
+                "[TutorialWinPopup] TutorialController is missing."
+            );
+
+            return;
+        }
+
+        tutorialFinished = true;
+
+        // Stop any remaining Map countdown.
+        if (outMapRoutine != null)
+        {
+            StopCoroutine(outMapRoutine);
+            outMapRoutine = null;
+        }
+
+        // IMPORTANT:
+        // Complete the tutorial BEFORE opening the Main Menu.
+        TutorialController.Instance?.CompleteTutorial();
+
+        // Open the normal Main Menu.
+        PopupManager.Instance.ShowMainMenu();
+
+        // Destroy this popup after a short delay.
+        destroyPopupRoutine =
+            StartCoroutine(DestroyPopupAfterDelay());
+
+        Debug.Log(
+            "[TutorialWinPopup] Tutorial finished. " +
+            "Main Menu opened."
+        );
+    }
+
+    private IEnumerator DestroyPopupAfterDelay()
+    {
+        yield return new WaitForSecondsRealtime(
+            destroyPopupDelay
+        );
+
+        destroyPopupRoutine = null;
+
+        Destroy(gameObject);
+    }
+
+    // ============================================================
+    // BUTTON PULSE
+    // ============================================================
+
+    public void StartButtonPulse()
+    {
+        if (welcomePopupOpened)
+            return;
+
+        buttonPulse?.StartPulse();
     }
 
     // ============================================================
@@ -86,18 +387,61 @@ public class TutorialWinPopup : MonoBehaviour
     {
         rect.anchorMin = Vector2.zero;
         rect.anchorMax = Vector2.one;
-        rect.pivot = new Vector2(0.5f, 0.5f);
+
+        rect.pivot =
+            new Vector2(0.5f, 0.5f);
 
         rect.offsetMin = Vector2.zero;
         rect.offsetMax = Vector2.zero;
 
-        rect.anchoredPosition3D = Vector3.zero;
-        rect.localRotation = Quaternion.identity;
-        rect.localScale = Vector3.one;
+        rect.anchoredPosition3D =
+            Vector3.zero;
+
+        rect.localRotation =
+            Quaternion.identity;
+
+        rect.localScale =
+            Vector3.one;
     }
 
-    public void StartButtonPulse()
+    // ============================================================
+    // CLEANUP
+    // ============================================================
+
+    private void OnDisable()
     {
-        buttonPulse?.StartPulse();
+        if (buttonScaleOutRoutine != null)
+        {
+            StopCoroutine(buttonScaleOutRoutine);
+            buttonScaleOutRoutine = null;
+        }
+
+        if (outMapRoutine != null)
+        {
+            StopCoroutine(outMapRoutine);
+            outMapRoutine = null;
+        }
+
+        if (destroyPopupRoutine != null)
+        {
+            StopCoroutine(destroyPopupRoutine);
+            destroyPopupRoutine = null;
+        }
+
+        buttonPulse?.StopPulse();
+
+        if (welcomePopupOpened &&
+            buttonScaleTarget != null)
+        {
+            buttonScaleTarget.localScale =
+                Vector3.zero;
+        }
+
+        // If disabled during the final transition,
+        // ensure the completed popup is still destroyed.
+        if (tutorialFinished)
+        {
+            Destroy(gameObject);
+        }
     }
 }

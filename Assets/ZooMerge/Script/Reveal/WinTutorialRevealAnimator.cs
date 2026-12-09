@@ -77,6 +77,34 @@ public class WinTutorialRevealAnimator :
     private Material runtimeRainbowMaterial;
     private Material runtimeTransitionMaterial;
 
+    private Material runtimePlanetMaterial;
+
+    private Material originalPlanetMaterial;
+    private Material lastPlanetSourceMaterial;
+    private Image runtimePlanetTarget;
+
+    // ============================================================
+    // PLANET MATERIALIZATION
+    // ============================================================
+
+    [Header("Planet Target")]
+    [SerializeField]
+    private Image planetImage;
+
+    [Header("Planet Material")]
+    [SerializeField]
+    private Material planetSourceMaterial;
+
+    [Header("Planet Shader")]
+    [SerializeField]
+    private string planetDissolveProperty =
+        "_DissolveAmount";
+
+    [Header("Planet Dissolve - Keyframe This")]
+    [Range(0f, 1f)]
+    [SerializeField]
+    private float planetDissolveAmount;
+
     // ============================================================
     // UNITY
     // ============================================================
@@ -85,6 +113,7 @@ public class WinTutorialRevealAnimator :
     {
         EnsureRainbowMaterialInstance();
         EnsureTransitionMaterialInstance();
+        EnsurePlanetMaterialInstance();
 
         Apply();
     }
@@ -93,6 +122,7 @@ public class WinTutorialRevealAnimator :
     {
         EnsureRainbowMaterialInstance();
         EnsureTransitionMaterialInstance();
+        EnsurePlanetMaterialInstance();
 
         Apply();
     }
@@ -114,6 +144,94 @@ public class WinTutorialRevealAnimator :
     {
         DisposeRainbowMaterial();
         DisposeTransitionMaterial();
+        DisposePlanetMaterial();
+    }
+
+    // ============================================================
+    // PLANET MATERIAL
+    // ============================================================
+
+    private void EnsurePlanetMaterialInstance()
+    {
+        if (planetImage == null)
+        {
+            DisposePlanetMaterial();
+            return;
+        }
+
+        Material baseMaterial =
+            planetSourceMaterial != null
+                ? planetSourceMaterial
+                : planetImage.material;
+
+        // Avoid cloning our own runtime material.
+        if (baseMaterial == runtimePlanetMaterial)
+        {
+            baseMaterial = lastPlanetSourceMaterial;
+        }
+
+        if (baseMaterial == null)
+            return;
+
+        if (runtimePlanetMaterial != null &&
+            runtimePlanetTarget == planetImage &&
+            planetImage.material == runtimePlanetMaterial &&
+            lastPlanetSourceMaterial == baseMaterial)
+        {
+            return;
+        }
+
+        DisposePlanetMaterial();
+
+        originalPlanetMaterial =
+            planetImage.material;
+
+        lastPlanetSourceMaterial =
+            baseMaterial;
+
+        runtimePlanetTarget =
+            planetImage;
+
+        runtimePlanetMaterial =
+            Instantiate(baseMaterial);
+
+        runtimePlanetMaterial.name =
+            baseMaterial.name +
+            " (Runtime)";
+
+        runtimePlanetMaterial.hideFlags =
+            HideFlags.DontSave;
+
+        planetImage.material =
+            runtimePlanetMaterial;
+    }
+
+    private void DisposePlanetMaterial()
+    {
+        if (runtimePlanetMaterial == null)
+            return;
+
+        if (runtimePlanetTarget != null &&
+            runtimePlanetTarget.material ==
+            runtimePlanetMaterial)
+        {
+            runtimePlanetTarget.material =
+                originalPlanetMaterial;
+        }
+
+        if (Application.isPlaying)
+        {
+            Destroy(runtimePlanetMaterial);
+        }
+        else
+        {
+            DestroyImmediate(runtimePlanetMaterial);
+        }
+
+        runtimePlanetMaterial = null;
+        originalPlanetMaterial = null;
+        lastPlanetSourceMaterial = null;
+        runtimePlanetTarget = null;
     }
 
     // ============================================================
@@ -260,6 +378,24 @@ public class WinTutorialRevealAnimator :
     {
         ApplyRainbow();
         ApplyTransition();
+        ApplyPlanet();
+    }
+
+    private void ApplyPlanet()
+    {
+        if (runtimePlanetMaterial == null)
+            return;
+
+        if (!runtimePlanetMaterial.HasProperty(
+                planetDissolveProperty))
+        {
+            return;
+        }
+
+        runtimePlanetMaterial.SetFloat(
+            planetDissolveProperty,
+            planetDissolveAmount
+        );
     }
 
     private void ApplyRainbow()
@@ -383,8 +519,11 @@ public class WinTutorialRevealAnimator :
         transitionRevealIn = 0f;
         transitionRevealOut = 0f;
 
+        planetDissolveAmount = 0f;
+
         EnsureRainbowMaterialInstance();
         EnsureTransitionMaterialInstance();
+        EnsurePlanetMaterialInstance();
 
         Apply();
     }

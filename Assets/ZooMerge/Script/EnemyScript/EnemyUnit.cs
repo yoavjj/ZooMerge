@@ -156,17 +156,35 @@ public class EnemyUnit : SfxBehaviourTirgger
 
         deathCleanupTriggered = true;
 
+        // Cache and validate the actual enemy root.
+        GameObject enemyRoot = root;
+
+        if (enemyRoot == null)
+            return;
+
         Debug.Log(
             $"[EnemyUnit] Death animation finished. " +
-            $"Enemy root: {root.name}",
-            root
+            $"Enemy root: {enemyRoot.name}",
+            enemyRoot
         );
 
-        BallEventManager.RaiseEnemyDeathSpineEvent(root);
+        // Notify listeners while the enemy is still valid.
+        BallEventManager.RaiseEnemyDeathSpineEvent(
+            enemyRoot
+        );
 
-        EnemySessionTracker.Unregister(root);
+        // An event listener might have destroyed the enemy.
+        if (enemyRoot == null)
+            return;
 
-        EnemySpawner.Instance?.NotifyEnemyDestroyed(root);
+        EnemySessionTracker.Unregister(enemyRoot);
+
+        if (EnemySpawner.Instance != null)
+        {
+            EnemySpawner.Instance.NotifyEnemyDestroyed(
+                enemyRoot
+            );
+        }
     }
 
     public void PlayEnter()
