@@ -62,6 +62,22 @@ public class TutorialDialogueData : ScriptableObject
         public float autoHideDelay =
             1.5f;
 
+        // ============================================================
+        // SPINE ANIMATION
+        // ============================================================
+
+        [Header("Spine Animation")]
+
+        [Tooltip(
+            "Play a Spine animation cue when this dialogue appears."
+        )]
+        public bool useSpineAnimation;
+
+        [Tooltip(
+            "ID of the cue configured inside SpineAnimationCuePlayer."
+        )]
+        public string spineCueId;
+
         [Header("Dialogue Position")]
         public bool useDialoguePosition =
             true;

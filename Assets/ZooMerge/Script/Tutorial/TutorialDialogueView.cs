@@ -36,6 +36,10 @@ public class TutorialDialogueView : MonoBehaviour
     [SerializeField]
     private TutorialAnimatedText animatedText;
 
+    [Header("Spine Animation")]
+    [SerializeField]
+    private SpineAnimationCuePlayer spineCuePlayer;
+
     // ============================================================
     // RUNTIME
     // ============================================================
@@ -321,6 +325,12 @@ public class TutorialDialogueView : MonoBehaviour
         RefreshLayout();
 
         // ========================================================
+        // PLAY SPINE ANIMATION CUE
+        // ========================================================
+
+        PlayDialogueSpineCue(data);
+
+        // ========================================================
         // IN ANIMATION
         // ========================================================
 
@@ -409,6 +419,41 @@ public class TutorialDialogueView : MonoBehaviour
         }
 
         showRoutine = null;
+    }
+
+    // ============================================================
+    // SPINE ANIMATION
+    // ============================================================
+
+    private void PlayDialogueSpineCue(
+        TutorialDialogueData.Entry data)
+    {
+        if (data == null ||
+            !data.useSpineAnimation)
+        {
+            return;
+        }
+
+        if (spineCuePlayer == null)
+        {
+            Debug.LogWarning(
+                "[TutorialDialogueView] " +
+                "SpineAnimationCuePlayer is missing.",
+                this
+            );
+
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(
+                data.spineCueId))
+        {
+            return;
+        }
+
+        spineCuePlayer.PlayCue(
+            data.spineCueId
+        );
     }
 
     // ============================================================

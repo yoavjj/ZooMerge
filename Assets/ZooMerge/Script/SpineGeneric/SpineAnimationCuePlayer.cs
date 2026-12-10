@@ -7,6 +7,31 @@ using Spine.Unity;
 [DisallowMultipleComponent]
 public class SpineAnimationCuePlayer : MonoBehaviour
 {
+    // ============================================================
+    // QUEUED ANIMATION
+    // ============================================================
+
+    [Serializable]
+    private class QueuedAnimation
+    {
+        public string animationName;
+
+        public bool loop;
+
+        [Min(0.01f)]
+        public float playbackSpeed = 1f;
+
+        [Header("Transition")]
+        public bool overrideMixDuration;
+
+        [Min(0f)]
+        public float mixDuration = 0.15f;
+    }
+
+    // ============================================================
+    // ANIMATION CUE
+    // ============================================================
+
     [Serializable]
     private class AnimationCue
     {
@@ -32,6 +57,14 @@ public class SpineAnimationCuePlayer : MonoBehaviour
 
         [Min(0f)]
         public float mixDuration = 0.15f;
+
+        [Header("Queued Animations")]
+        [Tooltip(
+            "Animations played automatically after " +
+            "the main animation, in list order."
+        )]
+        public List<QueuedAnimation> queuedAnimations =
+            new();
     }
 
     [Header("Spine Animation Cues")]
@@ -141,6 +174,10 @@ public class SpineAnimationCuePlayer : MonoBehaviour
             return;
         }
 
+        // --------------------------------------------
+        // PLAY MAIN ANIMATION
+        // --------------------------------------------
+
         var entry =
             state.SetAnimation(
                 cue.trackIndex,
@@ -155,6 +192,72 @@ public class SpineAnimationCuePlayer : MonoBehaviour
         {
             entry.MixDuration =
                 cue.mixDuration;
+        }
+
+        // --------------------------------------------
+        // QUEUE FOLLOW-UP ANIMATIONS
+        // --------------------------------------------
+
+        if (cue.queuedAnimations == null ||
+            cue.queuedAnimations.Count == 0)
+        {
+            return;
+        }
+
+        Spine.TrackEntry previousEntry = entry;
+
+        foreach (
+            QueuedAnimation queued
+            in cue.queuedAnimations)
+        {
+            if (queued == null ||
+                string.IsNullOrWhiteSpace(
+                    queued.animationName))
+            {
+                continue;
+            }
+
+            var nextAnimation =
+                skeleton.Data.FindAnimation(
+                    queued.animationName
+                );
+
+            if (nextAnimation == null)
+            {
+                Debug.LogWarning(
+                    $"[SpineAnimationCuePlayer] " +
+                    $"Queued animation " +
+                    $"'{queued.animationName}' " +
+                    $"was not found in cue '{cueId}'.",
+                    this
+                );
+
+                continue;
+            }
+
+            var queuedEntry =
+                state.AddAnimation(
+                    cue.trackIndex,
+                    nextAnimation,
+                    queued.loop,
+                    0f
+                );
+
+            queuedEntry.TimeScale =
+                queued.playbackSpeed;
+
+            if (queued.overrideMixDuration)
+            {
+                queuedEntry.MixDuration =
+                    queued.mixDuration;
+            }
+
+            // Start after the previous animation
+            // reaches its end.
+            queuedEntry.Delay =
+                previousEntry.TrackComplete;
+
+            previousEntry = queuedEntry;
         }
     }
 
