@@ -181,7 +181,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  skeletonDataAsset: {fileID: 11400000, guid: d29503cb2b4d0444db7043e1313bc284, type: 2}
+  skeletonDataAsset: {fileID: 11400000, guid: a1fbc9f4d8dba419a8656c2c5701c545, type: 2}
   additiveMaterial: {fileID: 0}
   multiplyMaterial: {fileID: 0}
   screenMaterial: {fileID: 0}
@@ -189,7 +189,7 @@ MonoBehaviour:
   initialSkinName: 
   initialFlipX: 0
   initialFlipY: 0
-  startingAnimation: Enemy_die
+  startingAnimation: Enemy_lvl_2_die
   startingLoop: 1
   timeScale: 1
   freeze: 0
@@ -281,12 +281,13 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   animator: {fileID: 763377585023770124}
   spineGraphic: {fileID: 5988003420046108607}
-  enterAnimation: Enemy_enter
-  idleAnimation: Enemy_idle
-  hitAnimation: Enemy_hit
-  dieAnimation: Enemy_die
+  enterAnimation: Enemy_lvl_2_enter
+  idleAnimation: Enemy_lvl_2_Idle
+  hitAnimation: Enemy_lvl_2_Hit
+  dieAnimation: Enemy_lvl_2_die
   dieDelay: 0.37
   deathEndEventName: AnimEnd
+  deathFadeDuration: 0.08
 --- !u!222 &4337279272021825053
 CanvasRenderer:
   m_ObjectHideFlags: 0
