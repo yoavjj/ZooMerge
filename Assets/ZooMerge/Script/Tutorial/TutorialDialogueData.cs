@@ -44,6 +44,18 @@ public class TutorialDialogueData : ScriptableObject
         [Header("Presentation")]
 
         [Tooltip(
+            "Wait before displaying this dialogue."
+        )]
+        public bool useDisplayDelay;
+
+        [Min(0f)]
+        [Tooltip(
+            "How many seconds to wait before " +
+            "displaying this dialogue."
+        )]
+        public float displayDelay = 0.5f;
+
+        [Tooltip(
             "Animate this dialogue using TutorialAnimatedText."
         )]
         public bool useAnimatedText;
@@ -60,7 +72,15 @@ public class TutorialDialogueData : ScriptableObject
             "before playing the Out animation."
         )]
         public float autoHideDelay =
-            1.5f;
+    1.5f;
+
+        // ============================================================
+        // GAMEOBJECT CONTROL
+        // ============================================================
+
+        [Header("GameObject Control")]
+        [Tooltip("Enable or disable the assigned BG_Image.")]
+        public bool targetActive;
 
         // ============================================================
         // SPINE ANIMATION
@@ -100,6 +120,19 @@ public class TutorialDialogueData : ScriptableObject
         public bool tipUp;
 
         public Vector2 tipAnchoredPosition;
+
+        [Header("Tip Size")]
+
+        [Tooltip(
+            "Override the original tip width and height."
+        )]
+        public bool useTipSize;
+
+        [Tooltip(
+            "X = Width, Y = Height."
+        )]
+        public Vector2 tipSize =
+            new Vector2(100f, 100f);
 
         public float tipRotation;
 

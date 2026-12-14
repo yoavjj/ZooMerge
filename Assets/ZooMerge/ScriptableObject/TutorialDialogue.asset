@@ -18,9 +18,12 @@ MonoBehaviour:
     textColor: {r: 0.7411765, g: 0.90588236, b: 0.99607843, a: 1}
     allowRichText: 0
     highlights: []
+    useDisplayDelay: 0
+    displayDelay: 0.5
     useAnimatedText: 0
     autoHide: 0
     autoHideDelay: 1.5
+    targetActive: 0
     useSpineAnimation: 0
     spineCueId: 
     useDialoguePosition: 0
@@ -30,6 +33,8 @@ MonoBehaviour:
     useTip: 0
     tipUp: 0
     tipAnchoredPosition: {x: -70.5, y: 31}
+    useTipSize: 0
+    tipSize: {x: 100, y: 100}
     tipRotation: 0
     tipScaleX: 1
   - id: OpeningTutorial_Text_2
@@ -37,9 +42,12 @@ MonoBehaviour:
     textColor: {r: 0.7411765, g: 0.90588236, b: 0.99607843, a: 1}
     allowRichText: 0
     highlights: []
+    useDisplayDelay: 0
+    displayDelay: 0.5
     useAnimatedText: 0
     autoHide: 0
     autoHideDelay: 1.5
+    targetActive: 0
     useSpineAnimation: 0
     spineCueId: 
     useDialoguePosition: 0
@@ -49,6 +57,8 @@ MonoBehaviour:
     useTip: 0
     tipUp: 0
     tipAnchoredPosition: {x: -70.5, y: 31}
+    useTipSize: 0
+    tipSize: {x: 100, y: 100}
     tipRotation: 0
     tipScaleX: 1
   - id: OpeningTutorial_Text_3
@@ -58,9 +68,12 @@ MonoBehaviour:
     highlights:
     - text: green glow
       color: {r: 0.22745098, g: 0.7058824, b: 0.14117648, a: 1}
+    useDisplayDelay: 0
+    displayDelay: 0.5
     useAnimatedText: 0
     autoHide: 0
     autoHideDelay: 1.5
+    targetActive: 0
     useSpineAnimation: 0
     spineCueId: 
     useDialoguePosition: 0
@@ -70,6 +83,8 @@ MonoBehaviour:
     useTip: 0
     tipUp: 0
     tipAnchoredPosition: {x: -70.5, y: 31}
+    useTipSize: 0
+    tipSize: {x: 100, y: 100}
     tipRotation: 0
     tipScaleX: 1
   - id: OpeningTutorial_Text_4
@@ -79,9 +94,12 @@ MonoBehaviour:
     highlights:
     - text: olive signal
       color: {r: 0.22745098, g: 0.7058824, b: 0.14117648, a: 1}
+    useDisplayDelay: 0
+    displayDelay: 0.5
     useAnimatedText: 0
     autoHide: 0
     autoHideDelay: 1.5
+    targetActive: 0
     useSpineAnimation: 0
     spineCueId: 
     useDialoguePosition: 0
@@ -91,6 +109,8 @@ MonoBehaviour:
     useTip: 0
     tipUp: 0
     tipAnchoredPosition: {x: -70.5, y: 31}
+    useTipSize: 0
+    tipSize: {x: 100, y: 100}
     tipRotation: 0
     tipScaleX: 1
   - id: Tutorial_Text_5
@@ -98,9 +118,12 @@ MonoBehaviour:
     textColor: {r: 0.05490196, g: 0.20392157, b: 0.52156866, a: 1}
     allowRichText: 1
     highlights: []
+    useDisplayDelay: 0
+    displayDelay: 0.5
     useAnimatedText: 0
     autoHide: 0
     autoHideDelay: 3
+    targetActive: 0
     useSpineAnimation: 1
     spineCueId: Bubble_talking
     useDialoguePosition: 1
@@ -109,7 +132,9 @@ MonoBehaviour:
     crownAnchoredPosition: {x: -265, y: -750}
     useTip: 1
     tipUp: 0
-    tipAnchoredPosition: {x: -70, y: 30}
+    tipAnchoredPosition: {x: -14.4, y: 31.8279}
+    useTipSize: 1
+    tipSize: {x: 160.1621, y: 106.1311}
     tipRotation: 0
     tipScaleX: 1
   - id: Tutorial_Text_6
@@ -119,9 +144,12 @@ MonoBehaviour:
     highlights:
     - text: two eggs
       color: {r: 0.8784314, g: 0.5921569, b: 0.12156863, a: 1}
+    useDisplayDelay: 0
+    displayDelay: 0.5
     useAnimatedText: 0
     autoHide: 0
     autoHideDelay: 3
+    targetActive: 0
     useSpineAnimation: 1
     spineCueId: Bubble_positive
     useDialoguePosition: 1
@@ -130,26 +158,33 @@ MonoBehaviour:
     crownAnchoredPosition: {x: -304, y: -48}
     useTip: 1
     tipUp: 1
-    tipAnchoredPosition: {x: 31, y: 395.4}
+    tipAnchoredPosition: {x: 16, y: 395.4}
+    useTipSize: 1
+    tipSize: {x: 149.5525, y: 101.5991}
     tipRotation: 0
     tipScaleX: -1
   - id: Tutorial_Text_7
-    message: "Merge to hit the enemy \nand heal the world!"
+    message: "GREAT!\nMerge to hit the enemy \nand heal the world!"
     textColor: {r: 0.05490196, g: 0.20392157, b: 0.52156866, a: 1}
     allowRichText: 1
     highlights: []
+    useDisplayDelay: 0
+    displayDelay: 0.5
     useAnimatedText: 0
     autoHide: 1
     autoHideDelay: 4
-    useSpineAnimation: 0
-    spineCueId: 
+    targetActive: 0
+    useSpineAnimation: 1
+    spineCueId: Bubble_positive
     useDialoguePosition: 1
-    dialogueAnchoredPosition: {x: -122, y: 116}
+    dialogueAnchoredPosition: {x: -34, y: 250}
     useCrownPosition: 1
-    crownAnchoredPosition: {x: 190, y: 487}
+    crownAnchoredPosition: {x: 278, y: 621}
     useTip: 1
     tipUp: 1
-    tipAnchoredPosition: {x: -14, y: 342.1}
+    tipAnchoredPosition: {x: -49, y: 395.4}
+    useTipSize: 1
+    tipSize: {x: 185.7773, y: 101.5991}
     tipRotation: 0
     tipScaleX: 1
   - id: Tutorial_Text_8
@@ -157,9 +192,12 @@ MonoBehaviour:
     textColor: {r: 0.05490196, g: 0.20392157, b: 0.52156866, a: 1}
     allowRichText: 1
     highlights: []
+    useDisplayDelay: 0
+    displayDelay: 0.5
     useAnimatedText: 0
     autoHide: 1
     autoHideDelay: 4
+    targetActive: 1
     useSpineAnimation: 0
     spineCueId: 
     useDialoguePosition: 0
@@ -169,5 +207,55 @@ MonoBehaviour:
     useTip: 0
     tipUp: 1
     tipAnchoredPosition: {x: -14, y: 342.1}
+    useTipSize: 0
+    tipSize: {x: 100, y: 100}
+    tipRotation: 0
+    tipScaleX: 1
+  - id: Tutorial_Text_9
+    message: "Huh. You\u2019re actually \npretty good at this."
+    textColor: {r: 0.05490196, g: 0.20392157, b: 0.52156866, a: 1}
+    allowRichText: 1
+    highlights: []
+    useDisplayDelay: 1
+    displayDelay: 1
+    useAnimatedText: 0
+    autoHide: 1
+    autoHideDelay: 4
+    targetActive: 1
+    useSpineAnimation: 1
+    spineCueId: Tutorial_Talk
+    useDialoguePosition: 1
+    dialogueAnchoredPosition: {x: -140, y: -587}
+    useCrownPosition: 1
+    crownAnchoredPosition: {x: -423, y: -1034}
+    useTip: 1
+    tipUp: 0
+    tipAnchoredPosition: {x: -57.19238, y: 31.13722}
+    useTipSize: 0
+    tipSize: {x: 100, y: 100}
+    tipRotation: 0
+    tipScaleX: 1
+  - id: Tutorial_Text_10
+    message: "Lead the way, Captain! \nWe\u2019re with you!"
+    textColor: {r: 0.05490196, g: 0.20392157, b: 0.52156866, a: 1}
+    allowRichText: 1
+    highlights: []
+    useDisplayDelay: 0
+    displayDelay: 0.5
+    useAnimatedText: 1
+    autoHide: 1
+    autoHideDelay: 1.4
+    targetActive: 1
+    useSpineAnimation: 1
+    spineCueId: Tutorial_Talk_3
+    useDialoguePosition: 1
+    dialogueAnchoredPosition: {x: -140, y: -587}
+    useCrownPosition: 1
+    crownAnchoredPosition: {x: -423, y: -1034}
+    useTip: 1
+    tipUp: 0
+    tipAnchoredPosition: {x: -70, y: 31.2}
+    useTipSize: 0
+    tipSize: {x: 100, y: 100}
     tipRotation: 0
     tipScaleX: 1

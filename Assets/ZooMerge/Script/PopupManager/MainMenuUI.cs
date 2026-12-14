@@ -67,6 +67,10 @@ public class MainMenuUI : SfxBehaviourTirgger
     private Coroutine ballUnlockFeatureFtueRoutine;
     private bool ballUnlockFeatureFtueBlocking;
 
+    // Main menu tutorial dialogue
+    private bool menuStarted;
+    private bool menuExiting;
+
     private BallUnlockPopup ballUnlockPopupInstance;
     private const string BALL_UNLOCK_POPUP = "BallUnlockPopup";
 
@@ -95,8 +99,28 @@ public class MainMenuUI : SfxBehaviourTirgger
         RefreshCoinCooldownFeatureVisibility();
     }
 
+    private void OnTutorialStateChanged(bool active)
+    {
+        if (!active &&
+            menuStarted &&
+            !menuExiting)
+        {
+            TutorialController.Instance?
+                .TryStartMenuDialogue();
+        }
+    }
+
     private void OnEnable()
     {
+        TutorialController.TutorialStateChanged +=
+            OnTutorialStateChanged;
+
+        if (menuStarted && !menuExiting)
+        {
+            TutorialController.Instance?
+                .TryStartMenuDialogue();
+        }
+
         OutOfTriesPopup.RetriesPurchased +=
             HandleRetriesPurchasedFromPopup;
 
@@ -115,6 +139,15 @@ public class MainMenuUI : SfxBehaviourTirgger
 
     private void OnDisable()
     {
+        TutorialController.TutorialStateChanged -=
+            OnTutorialStateChanged;
+
+        if (menuStarted)
+        {
+            TutorialController.Instance?
+                .StopMenuDialogue();
+        }
+
         OutOfTriesPopup.RetriesPurchased -=
             HandleRetriesPurchasedFromPopup;
 
@@ -133,7 +166,13 @@ public class MainMenuUI : SfxBehaviourTirgger
 
     private void Start()
     {
+        menuStarted = true;
+
+        TutorialController.Instance?
+            .TryStartMenuDialogue();
+
         AnalyticsEvents.MainMenuEnter("MainMenuUI.Start");
+
         StartCoroutine(BuildTopBarWhenReady());
     }
 
@@ -762,6 +801,11 @@ public class MainMenuUI : SfxBehaviourTirgger
 
     private void StartMainMenuOut()
     {
+        menuExiting = true;
+
+        TutorialController.Instance?
+            .StopMenuDialogue();
+
         PlayUiSfx(SfxCue.ButtonClick);
 
         playLocked = true;
