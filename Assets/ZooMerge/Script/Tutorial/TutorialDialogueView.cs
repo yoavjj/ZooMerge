@@ -40,13 +40,17 @@ public class TutorialDialogueView : MonoBehaviour
     [SerializeField]
     private SpineAnimationCuePlayer spineCuePlayer;
 
-    // ============================================================
-    // RUNTIME
-    // ============================================================
+    [Header("GameObject Control")]
+    [SerializeField]
+    private GameObject targetObject;
 
     private Coroutine showRoutine;
+    private Coroutine textPlayback;
 
     private bool hideInProgress;
+
+    private Vector2 originalTipUpSize;
+    private Vector2 originalTipDownSize;
 
     private TutorialDialogueData queuedDatabase;
     private string queuedDialogueId;
@@ -71,12 +75,29 @@ public class TutorialDialogueView : MonoBehaviour
             "Out"
         );
 
+    private static readonly int TR_Twxt =
+    Animator.StringToHash(
+        "Text"
+    );
+
     // ============================================================
     // INITIALIZATION
     // ============================================================
 
     private void Awake()
     {
+        if (tipUpRoot != null)
+        {
+            originalTipUpSize =
+                tipUpRoot.sizeDelta;
+        }
+
+        if (tipDownRoot != null)
+        {
+            originalTipDownSize =
+                tipDownRoot.sizeDelta;
+        }
+
         if (dialogueRoot != null)
         {
             dialogueRoot.gameObject.SetActive(
@@ -120,10 +141,34 @@ public class TutorialDialogueView : MonoBehaviour
         );
     }
 
+    // ============================================================
+    // PLAY TWO CONSECUTIVE DIALOGUES
+    // ============================================================
+
+    public void PlayPair(
+        TutorialDialogueData database,
+        string firstId,
+        string secondId)
+    {
+        HideImmediate();
+
+        StartDialogue(
+            database,
+            firstId,
+            0f,
+            secondId
+        );
+    }
+
+    // ============================================================
+    // START DIALOGUE
+    // ============================================================
+
     private void StartDialogue(
         TutorialDialogueData database,
         string dialogueId,
-        float delay)
+        float delay,
+        string followUpId = null)
     {
         StopCurrentShow();
 
@@ -132,7 +177,8 @@ public class TutorialDialogueView : MonoBehaviour
                 ShowRoutine(
                     database,
                     dialogueId,
-                    delay
+                    delay,
+                    followUpId
                 )
             );
     }
@@ -140,7 +186,9 @@ public class TutorialDialogueView : MonoBehaviour
     private IEnumerator ShowRoutine(
         TutorialDialogueData database,
         string dialogueId,
-        float delay)
+        float delay,
+        string followUpId,
+        bool keepOpen = false)
     {
         // ========================================================
         // OPTIONAL DELAY
@@ -182,9 +230,63 @@ public class TutorialDialogueView : MonoBehaviour
             yield break;
         }
 
-        // Important when different dialogue IDs
-        // use the same TMP text object.
+        // ========================================================
+        // OPTIONAL DISPLAY DELAY
+        // ========================================================
+
+        if (data.useDisplayDelay &&
+            data.displayDelay > 0f)
+        {
+            if (!keepOpen)
+            {
+                dialogueRoot.gameObject.SetActive(
+                    false
+                );
+            }
+
+            yield return
+                new WaitForSecondsRealtime(
+                    data.displayDelay
+                );
+        }
+
+        // Clear previous text before applying the new message.
         animatedText?.ClearAll();
+
+        // ========================================================
+        // GAMEOBJECT CONTROL
+        // ========================================================
+
+        if (targetObject != null)
+        {
+            if (targetObject == null)
+            {
+                Debug.LogWarning(
+                    $"[TutorialDialogueView] Target Object " +
+                    $"is missing for '{dialogueId}'.",
+                    this
+                );
+            }
+            else if (
+                !data.targetActive &&
+                (
+                    transform.IsChildOf(targetObject.transform) ||
+                    dialogueRoot.IsChildOf(targetObject.transform)
+                ))
+            {
+                Debug.LogWarning(
+                    "[TutorialDialogueView] Cannot disable " +
+                    "the dialogue view or its parent.",
+                    this
+                );
+            }
+            else
+            {
+                targetObject.SetActive(
+                    data.targetActive
+                );
+            }
+        }
 
         // ========================================================
         // DIALOGUE POSITION
@@ -234,6 +336,11 @@ public class TutorialDialogueView : MonoBehaviour
                 tipUpRoot.anchoredPosition =
                     data.tipAnchoredPosition;
 
+                tipUpRoot.sizeDelta =
+                    data.useTipSize
+                        ? data.tipSize
+                        : originalTipUpSize;
+
                 tipUpRoot.localRotation =
                     Quaternion.Euler(
                         0f,
@@ -269,6 +376,11 @@ public class TutorialDialogueView : MonoBehaviour
             {
                 tipDownRoot.anchoredPosition =
                     data.tipAnchoredPosition;
+
+                tipDownRoot.sizeDelta =
+                    data.useTipSize
+                        ? data.tipSize
+                        : originalTipDownSize;
 
                 tipDownRoot.localRotation =
                     Quaternion.Euler(
@@ -334,23 +446,34 @@ public class TutorialDialogueView : MonoBehaviour
         // IN ANIMATION
         // ========================================================
 
-        if (dialogueAnimator != null)
+        if (!keepOpen)
         {
-            dialogueAnimator.ResetTrigger(
-                TR_Out
-            );
+            if (dialogueAnimator != null)
+            {
+                dialogueAnimator.ResetTrigger(
+                    TR_Out
+                );
 
-            dialogueAnimator.ResetTrigger(
-                TR_In
-            );
+                dialogueAnimator.ResetTrigger(
+                    TR_In
+                );
 
+                dialogueAnimator.SetTrigger(
+                    TR_In
+                );
+            }
+
+            // Only the initial dialogue needs this frame.
+            yield return null;
+        }
+        else if (dialogueAnimator != null &&
+                 dialogueId == "Tutorial_Text_10")
+        {
+            // Bounce when switching from Text 9 to Text 10.
             dialogueAnimator.SetTrigger(
-                TR_In
+                TR_Twxt
             );
         }
-
-        // Let UI/TMP initialize first.
-        yield return null;
 
         // ========================================================
         // ANIMATED TEXT
@@ -364,7 +487,7 @@ public class TutorialDialogueView : MonoBehaviour
         {
             if (animatedText != null)
             {
-                Coroutine textRoutine =
+                textPlayback =
                     StartCoroutine(
                         animatedText.PlayAndWait(
                             dialogueId
@@ -379,7 +502,9 @@ public class TutorialDialogueView : MonoBehaviour
 
                 // Continue waiting for all word animation,
                 // punctuation and pauses to finish.
-                yield return textRoutine;
+                yield return textPlayback;
+
+                textPlayback = null;
             }
             else
             {
@@ -415,7 +540,32 @@ public class TutorialDialogueView : MonoBehaviour
                     );
             }
 
+            // ----------------------------------------------------
+            // CONTINUE FOLLOW-UP DIALOGUE
+            // ----------------------------------------------------
+
+            if (!string.IsNullOrEmpty(followUpId))
+            {
+                yield return ShowRoutine(
+                    database,
+                    followUpId,
+                    0f,
+                    null,
+                    true
+                );
+
+                yield break;
+            }
+
+            // ----------------------------------------------------
+            // FINAL DIALOGUE - PLAY OUT ANIMATION
+            // ----------------------------------------------------
+
+            showRoutine = null;
+
             Hide();
+
+            yield break;
         }
 
         showRoutine = null;
@@ -460,8 +610,17 @@ public class TutorialDialogueView : MonoBehaviour
     // STOP CURRENT
     // ============================================================
 
-    private void StopCurrentShow()
+    private void CancelPlayback()
     {
+        if (textPlayback != null)
+        {
+            StopCoroutine(
+                textPlayback
+            );
+
+            textPlayback = null;
+        }
+
         if (showRoutine != null)
         {
             StopCoroutine(
@@ -470,6 +629,11 @@ public class TutorialDialogueView : MonoBehaviour
 
             showRoutine = null;
         }
+    }
+
+    private void StopCurrentShow()
+    {
+        CancelPlayback();
 
         animatedText?.ClearAll();
     }
@@ -478,19 +642,25 @@ public class TutorialDialogueView : MonoBehaviour
     // HIDE
     // ============================================================
 
-
     public void Hide()
     {
         if (dialogueRoot == null)
             return;
 
         if (!dialogueRoot.gameObject.activeSelf)
+        {
+            // Cancel a pending display delay.
+            CancelPlayback();
             return;
+        }
 
         // IMPORTANT:
         // Don't interrupt or restart an existing Out animation.
         if (hideInProgress)
             return;
+
+        // Cancel any pending follow-up dialogue.
+        CancelPlayback();
 
         hideInProgress = true;
 

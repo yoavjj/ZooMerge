@@ -45,6 +45,14 @@ public class TutorialController : MonoBehaviour
     )]
     private bool skipTutorialIntro;
 
+    [SerializeField]
+    [Tooltip(
+        "Debug only. Skips the entire gameplay tutorial " +
+        "and starts directly at the main menu tutorial " +
+        "(Tutorial_Text_9 and Tutorial_Text_10)."
+    )]
+    private bool skipToMainMenuTutorial;
+
     [Header("Refs")]
     [SerializeField] private BallSpawner ballSpawner;
     [SerializeField] private BallSet ballSet;
@@ -70,6 +78,15 @@ public class TutorialController : MonoBehaviour
 
     private const string TUTORIAL_SCORE_DIALOGUE =
         "Tutorial_Text_7";
+
+    private const string TUTORIAL_MENU_DIALOGUE_1 =
+        "Tutorial_Text_9";
+
+    private const string TUTORIAL_MENU_DIALOGUE_2 =
+        "Tutorial_Text_10";
+
+    private bool menuDialoguePending;
+    private bool menuDialogueStarted;
 
     private Coroutine dialogueSequenceRoutine;
 
@@ -129,12 +146,37 @@ public class TutorialController : MonoBehaviour
     {
         Instance = this;
 
+        // ========================================================
+        // DEBUG - SKIP DIRECTLY TO MAIN MENU TUTORIAL
+        // ========================================================
+
+        if (skipToMainMenuTutorial)
+        {
+            IsActive = false;
+
+            TutorialEnemyEnabled = false;
+
+            menuDialoguePending = true;
+            menuDialogueStarted = false;
+
+            Debug.Log(
+                "[TutorialController] DEBUG - " +
+                "Skipping directly to main menu tutorial. " +
+                "Waiting for MainMenuUI."
+            );
+
+            return;
+        }
+
+        // ========================================================
+        // NORMAL TUTORIAL INITIALIZATION
+        // ========================================================
+
         IsActive = startTutorialOnBoot;
 
         TutorialEnemyEnabled =
             !blockTutorialEnemy;
     }
-
 
     private IEnumerator Start()
     {
@@ -865,12 +907,92 @@ public class TutorialController : MonoBehaviour
         firstDropFingerHint?.HideImmediate();
         dialogueView?.HideImmediate();
 
+        // Prepare the final main menu dialogues.
+        menuDialoguePending = true;
+
         SetTutorialActive(false);
 
         Debug.Log(
             "[TutorialController] Tutorial completed. " +
             "Normal game flow restored."
         );
+    }
+
+    // ============================================================
+    // MAIN MENU TUTORIAL DIALOGUES
+    // ============================================================
+
+    public void TryStartMenuDialogue()
+    {
+        if (!menuDialoguePending || IsActive)
+            return;
+
+        menuDialoguePending = false;
+
+        if (dialogueView == null ||
+            !dialogueView.isActiveAndEnabled ||
+            dialogueDatabase == null)
+        {
+            Debug.LogWarning(
+                "[TutorialController] Missing or inactive " +
+                "dialogue references.",
+                this
+            );
+
+            return;
+        }
+
+        TutorialDialogueData.Entry first =
+            dialogueDatabase.Get(
+                TUTORIAL_MENU_DIALOGUE_1
+            );
+
+        TutorialDialogueData.Entry second =
+            dialogueDatabase.Get(
+                TUTORIAL_MENU_DIALOGUE_2
+            );
+
+        if (first == null || second == null)
+        {
+            Debug.LogWarning(
+                "[TutorialController] Tutorial_Text_9 " +
+                "or Tutorial_Text_10 was not found.",
+                this
+            );
+
+            return;
+        }
+
+        if (!first.autoHide)
+        {
+            Debug.LogWarning(
+                "[TutorialController] Enable Auto Hide " +
+                "on Tutorial_Text_9 to advance to " +
+                "Tutorial_Text_10.",
+                this
+            );
+        }
+
+        menuDialogueStarted = true;
+
+        dialogueView.PlayPair(
+            dialogueDatabase,
+            TUTORIAL_MENU_DIALOGUE_1,
+            TUTORIAL_MENU_DIALOGUE_2
+        );
+    }
+
+    public void StopMenuDialogue()
+    {
+        if (!menuDialogueStarted)
+            return;
+
+        menuDialogueStarted = false;
+
+        if (dialogueView != null)
+        {
+            dialogueView.HideImmediate();
+        }
     }
 
     private void SetTutorialActive(bool active)
@@ -973,7 +1095,12 @@ public class TutorialController : MonoBehaviour
             true;
 
         holdDuration =
-            data.autoHideDelay;
+            data.autoHideDelay +
+            (
+                data.useDisplayDelay
+                    ? Mathf.Max(0f, data.displayDelay)
+                    : 0f
+            );
 
         return true;
     }
