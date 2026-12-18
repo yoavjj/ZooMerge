@@ -24,6 +24,9 @@ public class EditorMainBootstrap : MonoBehaviour
 
     private IEnumerator Start()
     {
+        if (TutorialTracking.Enabled && TutorialTracking.Sealed && FirebaseInitializer.BootComplete)
+            yield break; // Splash already initialized this launch, including the existing player read.
+        int tutorialBoot = TutorialTracking.Boot;
         GameInventory.Instance.LoadFromPrefs();
 
         int g = PlayerProgress.LastGalaxyId;
@@ -70,7 +73,7 @@ public class EditorMainBootstrap : MonoBehaviour
         );
 
         Debug.Log(
-            "[EditorMainBootstrap] Internet connection confirmed."
+            "[EditorMainBootstrap] Startup connection check finished."
         );
 
         if (adManagerPrefab != null &&
@@ -86,6 +89,8 @@ public class EditorMainBootstrap : MonoBehaviour
             );
         }
 
+        float deadline = Time.realtimeSinceStartup + 8f;
+        bool Waiting() => !TutorialTracking.Enabled || Time.realtimeSinceStartup < deadline;
         bool firebaseReady = false;
 
         FirebaseInitializer.WaitForFirebase(
@@ -103,16 +108,16 @@ public class EditorMainBootstrap : MonoBehaviour
             }
         );
 
-        while (!firebaseReady)
+        while (!firebaseReady && Waiting())
             yield return null;
 
         bool synced = false;
 
         CloudSaveManager.SyncProgressFromCloud(
-            () => synced = true
+            () => synced = true, tutorialBoot
         );
 
-        while (!synced)
+        while (!synced && Waiting())
             yield return null;
 
         bool econSynced = false;
@@ -121,8 +126,10 @@ public class EditorMainBootstrap : MonoBehaviour
             () => econSynced = true
         );
 
-        while (!econSynced)
+        while (!econSynced && Waiting())
             yield return null;
+
+        TutorialTracking.Seal(tutorialBoot);
 
         if (AudioManager.Instance != null)
         {
@@ -165,6 +172,11 @@ public class EditorMainBootstrap : MonoBehaviour
 
         if (connected)
             yield break;
+        if (TutorialTracking.Enabled)
+        {
+            TutorialTracking.Seal(TutorialTracking.Boot);
+            yield break;
+        }
 
         Debug.LogWarning(
             "[EditorMainBootstrap] No internet connection."

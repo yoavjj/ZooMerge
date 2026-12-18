@@ -82,7 +82,7 @@ public class MainMenuUI : SfxBehaviourTirgger
 
     private bool IsOutOfTriesPopupOpen => outOfTriesInstance != null;
 
-    private Coroutine resumeAfterRetriesRoutine; 
+    private Coroutine resumeAfterRetriesRoutine;
 
     private Coroutine waitForWarmupRoutine;
 
@@ -93,6 +93,9 @@ public class MainMenuUI : SfxBehaviourTirgger
 
     private void Awake()
     {
+        // Only the startup curtain can hold this existing entrance animation.
+        TutorialSkipTransition.StageSplashMainMenu(this, mainMenuAnimator);
+
         if (playButton != null)
             playButton.onClick.AddListener(OnPlayPressed);
 
@@ -172,6 +175,10 @@ public class MainMenuUI : SfxBehaviourTirgger
             .TryStartMenuDialogue();
 
         AnalyticsEvents.MainMenuEnter("MainMenuUI.Start");
+
+        // Do not add a second network wait when Splash already timed out.
+        if (!FirebaseInitializer.IsReady)
+            TutorialSkipTransition.SignalSplashMainMenuReady(this);
 
         StartCoroutine(BuildTopBarWhenReady());
     }
@@ -321,9 +328,9 @@ public class MainMenuUI : SfxBehaviourTirgger
             manager.HasRequiredSelection;
 
         // Keep clickable so an invalid press can show the message.
-            playButton.interactable =
-            !playLocked &&
-            !ballUnlockFeatureFtueBlocking;
+        playButton.interactable =
+        !playLocked &&
+        !ballUnlockFeatureFtueBlocking;
 
         if (playButtonVisual != null)
             playButtonVisual.SetSelected(canPlay);
@@ -353,9 +360,7 @@ public class MainMenuUI : SfxBehaviourTirgger
         InitializeCoinCooldownFeature();
         InitializeBallUnlockFeatureFtue();
 
-        // Do the first expensive ball creation while the player
-        // is still looking at the Main Menu.
-        PopupManager.Instance?.WarmupSession();
+        TutorialSkipTransition.SignalSplashMainMenuReady(this);
     }
 
     private void InitializeCoinCooldownFeature()
@@ -564,7 +569,7 @@ public class MainMenuUI : SfxBehaviourTirgger
         {
             internetCheckRoutine = null;
 
-            ContinuePlayPressed();
+            yield return ContinuePlayPressed();
             yield break;
         }
 
@@ -598,7 +603,7 @@ public class MainMenuUI : SfxBehaviourTirgger
         );
 
         // Continue the SAME Play press automatically.
-        ContinuePlayPressed();
+        yield return ContinuePlayPressed();
     }
 
     private bool ShowConnectionLostPopup(Action onConnectionRestored)
@@ -657,7 +662,7 @@ public class MainMenuUI : SfxBehaviourTirgger
         return true;
     }
 
-    private void ContinuePlayPressed()
+    private IEnumerator ContinuePlayPressed()
     {
         BallSelectionManager manager = BallSelection;
 
@@ -670,7 +675,7 @@ public class MainMenuUI : SfxBehaviourTirgger
                 "[MainMenuUI] Select exactly three animals before playing."
             );
 
-            return;
+            yield break;
         }
 
         // --------------------------------
@@ -685,7 +690,7 @@ public class MainMenuUI : SfxBehaviourTirgger
             PlayUiSfx(SfxCue.ButtonClickNegative);
 
             ShowOutOfTriesPopupFromMainMenu();
-            return;
+            yield break;
         }
 
         // From this point onward the Play request is accepted.
@@ -709,7 +714,7 @@ public class MainMenuUI : SfxBehaviourTirgger
                 "[MainMenuUI] Warming ball session before Play."
             );
 
-            ballSpawner.EnsureSessionWarm();
+            yield return ballSpawner.EnsureSessionWarmAsync();
 
             // Safety check.
             if (!ballSpawner.IsSessionWarm)
@@ -724,7 +729,7 @@ public class MainMenuUI : SfxBehaviourTirgger
                     playButton.interactable = true;
 
                 RefreshPlayButtonState();
-                return;
+                yield break;
             }
 
             Debug.Log(
@@ -758,7 +763,7 @@ public class MainMenuUI : SfxBehaviourTirgger
                     )
                 );
 
-            return;
+            yield break;
         }
 
         // --------------------------------

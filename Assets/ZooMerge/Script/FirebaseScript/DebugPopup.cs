@@ -5,6 +5,28 @@ using System;
 
 public class DebugPopup : MonoBehaviour
 {
+    [SerializeField] private TMPro.TMP_Text replayLabel;
+
+    private void OnEnable()
+    {
+        RefreshReplayLabel();
+    }
+
+    public void Debug_ToggleTutorialNextLaunch()
+    {
+        if (!TutorialReplayBoot.ControlAvailable) return;
+        TutorialReplayBoot.SetArmed(!TutorialReplayBoot.Armed);
+        RefreshReplayLabel();
+    }
+
+    private void RefreshReplayLabel()
+    {
+        if (replayLabel != null)
+            replayLabel.text = TutorialReplayBoot.Armed
+                ? "Restart tutorial: ON"
+                : "Restart tutorial: OFF";
+    }
+
     [Header("Debug Ball Unlock")]
     [SerializeField]
     private BallType debugBallType = BallType.Cat;

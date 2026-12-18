@@ -80,6 +80,7 @@ public class CircleDragInput : MonoBehaviour,
     // Cooldown/spawn coroutine
     private Coroutine spawnDelayRoutine;
 
+    [SerializeField, Min(0f)] private float tutorialWinRecenterExtraDelay = 0.3f;
     private Coroutine recenterAfterEndRoutine;
 
     // The actual prefab root for the current active ball (never a container)
@@ -101,6 +102,7 @@ public class CircleDragInput : MonoBehaviour,
 
     private void OnDisable()
     {
+        CancelPendingRecenter();
         BallEventManager.OnEnemySessionEnded -= HandleSessionEndedBlock;
         BallEventManager.OnSessionStarted -= HandleSessionStartedUnblock;
 
@@ -131,9 +133,16 @@ public class CircleDragInput : MonoBehaviour,
         if (screenBlocker != null)
             screenBlocker.SetActive(true);
 
-        // ✅ NEW: recenter after 4 seconds
+        float delay = TutorialController.IsActive ? 3f + tutorialWinRecenterExtraDelay : 3f;
         if (recenterAfterEndRoutine != null) StopCoroutine(recenterAfterEndRoutine);
-        recenterAfterEndRoutine = StartCoroutine(RecenterAfterDelay(3f));
+        recenterAfterEndRoutine = StartCoroutine(RecenterAfterDelay(delay));
+    }
+
+    private void CancelPendingRecenter()
+    {
+        if (recenterAfterEndRoutine == null) return;
+        StopCoroutine(recenterAfterEndRoutine);
+        recenterAfterEndRoutine = null;
     }
 
     private IEnumerator RecenterAfterDelay(float delay)
@@ -145,6 +154,7 @@ public class CircleDragInput : MonoBehaviour,
 
     private void HandleSessionStartedUnblock()
     {
+        CancelPendingRecenter();
         if (screenBlocker != null)
             screenBlocker.SetActive(false);
 

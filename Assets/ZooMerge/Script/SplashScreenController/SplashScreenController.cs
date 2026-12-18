@@ -1,4 +1,6 @@
 using System.Collections;
+using Spine.Unity;
+using Unity.Profiling;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
@@ -10,6 +12,17 @@ using Unity.Advertisement.IosSupport;
 
 public class SplashScreenController : MonoBehaviour
 {
+    [Header("Splash Visual Warmup")]
+    [SerializeField] private GameObject startupBlackCover;
+    [SerializeField] private CanvasRenderer startupBlackCoverRenderer;
+    [SerializeField, Min(0f)] private float startupCoverFadeDuration = 1f;
+    [SerializeField] private SkeletonGraphic[] splashCharacters;
+
+    private static readonly ProfilerMarker SplashSpineActivation =
+        new ProfilerMarker("LittleArk.Splash.ActivateSpine");
+    private static readonly ProfilerMarker SplashReveal =
+        new ProfilerMarker("LittleArk.Splash.Reveal");
+
     [Header("Shader Preload")]
     [SerializeField]
     private ShaderPreloader shaderPreloader;
@@ -27,6 +40,13 @@ public class SplashScreenController : MonoBehaviour
 
     [Header("Scene To Load")]
     [SerializeField] private string mainSceneName = "Main";
+
+    [Header("Splash To Tutorial")]
+    [SerializeField] private TutorialSkipTransition splashTutorialCurtain;
+    [SerializeField, Min(0f)] private float tutorialCurtainDelay = 0.25f;
+#if UNITY_EDITOR
+    [SerializeField] private bool previewTutorialCurtainInEditor = true;
+#endif
 
     [Header("Managers To Preload")]
     [SerializeField] private AdManager adManagerPrefab;
@@ -62,8 +82,15 @@ public class SplashScreenController : MonoBehaviour
     private float _stepTo = 0f;
     private float _stepT = 1f; // 1 = finished
 
+    private int tutorialBoot;
+
     private IEnumerator Start()
     {
+        // Let the already-active black cover render before any warmup work.
+        if (startupBlackCover != null)
+            yield return null;
+
+        tutorialBoot = TutorialTracking.Begin();
         AnalyticsEvents.SessionStart();
 
         startTime = Time.time;
@@ -96,20 +123,23 @@ public class SplashScreenController : MonoBehaviour
             userIdText
         );
 
+        if (startupBlackCover != null)
+        {
+            yield return WarmSplashVisuals();
+            startTime = Time.time;
+            yield return FadeStartupCover();
+        }
+
+        // Count the reveal toward the existing delay rather than adding to it.
+        float remainingStartDelay = startDelay - (Time.time - startTime);
+        if (remainingStartDelay > 0f)
+            yield return new WaitForSeconds(remainingStartDelay);
+
         // --------------------------------
-        // 2. LET SPLASH APPEAR FIRST
+        // 3. LEGACY SHADER PREWARM (no black cover assigned)
         // --------------------------------
 
-        if (startDelay > 0f)
-            yield return new WaitForSeconds(
-                startDelay
-            );
-
-        // --------------------------------
-        // 3. SHADER PREWARM
-        // --------------------------------
-
-        if (shaderPreloader != null)
+        if (startupBlackCover == null && shaderPreloader != null)
         {
             shaderWarmupRoutine =
                 StartCoroutine(
@@ -130,7 +160,7 @@ public class SplashScreenController : MonoBehaviour
         );
 
         Debug.Log(
-            "[Splash] Internet connection confirmed."
+            "[Splash] Startup connection check finished."
         );
 
         // --------------------------------
@@ -179,7 +209,7 @@ public class SplashScreenController : MonoBehaviour
                                 firebaseDone = true;
                             }
                         );
-                    }
+                    }, tutorialBoot
                 );
             },
             onError: error =>
@@ -202,6 +232,68 @@ public class SplashScreenController : MonoBehaviour
         yield return StartCoroutine(
             BootRoutine()
         );
+    }
+
+    private IEnumerator WarmSplashVisuals()
+    {
+        if (shaderPreloader != null)
+            yield return shaderPreloader.Prewarm();
+
+        int count = splashCharacters != null ? splashCharacters.Length : 0;
+        float[] playbackSpeeds = count > 0 ? new float[count] : null;
+
+        for (int i = 0; i < count; i++)
+        {
+            SkeletonGraphic character = splashCharacters[i];
+            if (character == null)
+                continue;
+
+            // Build the real UI mesh at the first pose, without advancing the idle.
+            using (SplashSpineActivation.Auto())
+            {
+                playbackSpeeds[i] = character.timeScale;
+                character.timeScale = 0f;
+                character.gameObject.SetActive(true);
+                character.Update(0f);
+            }
+
+            // Spread initialization and first render across frames on mobile.
+            yield return null;
+        }
+
+        // The final character has rendered behind the cover. Resume the idles for the fade.
+        for (int i = 0; i < count; i++)
+        {
+            SkeletonGraphic character = splashCharacters[i];
+            if (character != null)
+                character.timeScale = playbackSpeeds[i];
+        }
+    }
+
+    private IEnumerator FadeStartupCover()
+    {
+        if (startupBlackCoverRenderer != null)
+        {
+            if (startupCoverFadeDuration > 0f)
+            {
+                startupBlackCoverRenderer.SetAlpha(1f);
+                float fadeStartedAt = Time.unscaledTime;
+                yield return null;
+
+                float elapsed = Time.unscaledTime - fadeStartedAt;
+                while (elapsed < startupCoverFadeDuration)
+                {
+                    startupBlackCoverRenderer.SetAlpha(1f - elapsed / startupCoverFadeDuration);
+                    yield return null;
+                    elapsed = Time.unscaledTime - fadeStartedAt;
+                }
+            }
+
+            startupBlackCoverRenderer.SetAlpha(0f);
+        }
+
+        using (SplashReveal.Auto())
+            startupBlackCover.SetActive(false);
     }
 
     private IEnumerator BootRoutine()
@@ -239,6 +331,9 @@ public class SplashScreenController : MonoBehaviour
 
             // Stop waiting if it takes too long (e.g., bad internet connection)
             bool firebaseTimedOut = (!firebaseDone || !isJsonParsed) && (Time.time - phaseStart) >= maxWaitTime;
+
+            if (firebaseTimedOut && TutorialTracking.Enabled && !TutorialTracking.Sealed)
+                TutorialTracking.Seal(tutorialBoot);
 
             // Require BOTH the SDK to be done AND the JSON to be parsed AND the progress to be synced
             bool isDataFullyLoaded = (firebaseDone && isJsonParsed && progressSynced);
@@ -301,6 +396,7 @@ public class SplashScreenController : MonoBehaviour
         if (elapsed < minSplashTime)
             yield return new WaitForSeconds(minSplashTime - elapsed);
 
+        TutorialTracking.Seal(tutorialBoot);
         FirebaseInitializer.BootComplete = true;
 
         // ========================================================
@@ -353,9 +449,32 @@ public class SplashScreenController : MonoBehaviour
         displayed = 1.0f;
         SetProgress(displayed);
 
-        // Activate scene next frame
+        if (splashTutorialCurtain != null && UsesSplashCurtain())
+        {
+            if (tutorialCurtainDelay > 0f)
+                yield return new WaitForSecondsRealtime(tutorialCurtainDelay);
+
+            if (TutorialSkipTransition.TryStartSplashHandoff(splashTutorialCurtain, op))
+            {
+                // The curtain owns activation and lives through the single-scene load.
+                yield return op;
+                yield break;
+            }
+        }
+
+        // Fallback when the splash curtain is not configured or is disabled in Editor.
         yield return null;
         op.allowSceneActivation = true;
+    }
+
+    private bool UsesSplashCurtain()
+    {
+#if UNITY_EDITOR
+        // Only a Play run that actually starts from Splash reaches this controller.
+        return previewTutorialCurtainInEditor;
+#else
+        return true;
+#endif
     }
 
     private void SetProgress(float value01)
@@ -401,6 +520,11 @@ public class SplashScreenController : MonoBehaviour
 
         if (connected)
             yield break;
+        if (TutorialTracking.Enabled)
+        {
+            TutorialTracking.Seal(tutorialBoot);
+            yield break;
+        }
 
         Debug.LogWarning(
             "[Splash] No internet connection."

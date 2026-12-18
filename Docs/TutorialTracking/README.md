@@ -1,0 +1,17 @@
+# Tutorial tracking rollout
+
+The checkout ships with `TutorialTracking.RolloutUtcMs = 0`. This leaves the existing tutorial switch in charge and sends no tutorial telemetry. After approving a cohort date and reviewing the deployed rules, set the value to the first eligible Firebase Auth creation time in UTC Unix milliseconds and rebuild. Eligibility includes that instant. Historical anonymous users without a player document stay outside the cohort. A new anonymous UID after reinstall is a separate account. Linking a credential while preserving the UID preserves the record.
+
+A confirmed player snapshot from the ordinary boot read is required. An offline, cached, pending, timed-out, signed-out or mismatched identity defaults to the menu for that launch. There is no server reservation at tutorial entry. Two devices can both start before either completes. The rules protect the first accepted outcome. A fresh install offline cannot establish eligibility.
+
+A tap sends zero writes. A completed run sends one narrow player merge. Completion is independent of rewards and the account allocation transaction. The SDK may queue the write. A durable UID-scoped pending attempt suppresses replay and is retried only after a subsequent authoritative boot snapshot shows no completion. A server marker reconciles an existing pending attempt even if another device won. The menu never waits for a network acknowledgement. Interrupted intro taps are recovered on the next authoritative boot and carry only the last abandoned attempt ID, stage, elapsed milliseconds and device UTC in the next ordinary player snapshot. No ordinary snapshot means no cloud interruption record. The local record is cleared on acknowledgement.
+
+## Rules integration
+
+`player-guard.rules.fragment` is a local review draft. Place its helpers inside the existing player match, resolve name collisions and combine each operation guard with **every** existing allow for that operation. Preserve existing player read authorization, other field validation, and global counter protections. Firestore grants access when any matching allow succeeds, including recursive wildcards. An additional restrictive allow cannot override a permissive one. Check existing player field allowlists accommodate the two tutorial fields. Existing rules must permit a first completion merge to create a player doc containing only the tutorial field when the regular snapshot has not yet run.
+
+Document deletion after completion is denied to clients, including the existing debug reset flow. Use disposable emulator UIDs for QA. Administrative deletion and trusted server SDKs bypass client security rules. No composite index or new collection is required for direct reads/writes. Optional single-field index exemptions are an operational choice if these telemetry fields will never be queried. This repository fragment does not establish which rules or indexes are deployed.
+
+## Local rules checks
+
+Wrap the fragment in a disposable emulator ruleset inside `match /databases/{db}/documents { match /players/{uid} { ... } }`. Add test-only create, update and delete allows that each call their corresponding guard. Start the Firestore emulator on loopback with project ID `demo-tutorial-tracking`, then run `python3 Docs/TutorialTracking/test_rules.py PORT`. The script uses generated UIDs and unsigned emulator auth tokens and only addresses loopback. Repeat against the actual integrated rules before release.

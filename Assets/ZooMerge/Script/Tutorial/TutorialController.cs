@@ -150,7 +150,7 @@ public class TutorialController : MonoBehaviour
         // DEBUG - SKIP DIRECTLY TO MAIN MENU TUTORIAL
         // ========================================================
 
-        if (skipToMainMenuTutorial)
+        if (skipToMainMenuTutorial && !TutorialReplayBoot.MobileReplayLaunch)
         {
             IsActive = false;
 
@@ -172,14 +172,15 @@ public class TutorialController : MonoBehaviour
         // NORMAL TUTORIAL INITIALIZATION
         // ========================================================
 
-        IsActive = startTutorialOnBoot;
+        IsActive = TutorialReplayBoot.StartInMain(startTutorialOnBoot);
 
         TutorialEnemyEnabled =
-            !blockTutorialEnemy;
+            TutorialReplayBoot.MobileReplayLaunch || !blockTutorialEnemy;
     }
 
     private IEnumerator Start()
     {
+        // When booting straight to Main Menu, the menu signals its own readiness.
         if (!IsActive)
             yield break;
 
@@ -190,6 +191,17 @@ public class TutorialController : MonoBehaviour
         yield return new WaitUntil(
             () => FirebaseInitializer.BootComplete
         );
+
+        if (!TutorialReplayBoot.Playing && !TutorialTracking.CanStart)
+        {
+            SetTutorialActive(false);
+            yield break;
+        }
+        TutorialTracking.StartAttempt();
+
+        bool showIntro = TutorialReplayBoot.MobileReplayLaunch || !skipTutorialIntro;
+        if (!showIntro)
+            TutorialSkipTransition.SignalSplashDestinationReady();
 
         yield return new WaitUntil(
             () =>
@@ -212,7 +224,7 @@ public class TutorialController : MonoBehaviour
         // OPTIONAL INTRO
         // ============================================================
 
-        if (!skipTutorialIntro)
+        if (showIntro)
         {
             yield return StartCoroutine(
                 PlayTutorialIntro()
@@ -415,6 +427,7 @@ public class TutorialController : MonoBehaviour
                 "Skipping tutorial intro."
             );
 
+            TutorialSkipTransition.SignalSplashDestinationReady();
             yield break;
         }
 
@@ -430,6 +443,7 @@ public class TutorialController : MonoBehaviour
                 "was not found. Skipping intro."
             );
 
+            TutorialSkipTransition.SignalSplashDestinationReady();
             yield break;
         }
 
@@ -454,14 +468,31 @@ public class TutorialController : MonoBehaviour
         tutorialIntroInstance.Finished +=
             HandleFinished;
 
-        tutorialIntroInstance.Open();
+        var intro = tutorialIntroInstance;
+        if (TutorialSkipTransition.IsSplashHandoffActive)
+        {
+            intro.PrepareForSplashHandoff();
+            while (TutorialSkipTransition.IsSplashHandoffActive && intro != null && !intro.IsSplashFrameReady)
+                yield return null;
+
+            TutorialSkipTransition.SignalSplashDestinationReady();
+            while (TutorialSkipTransition.IsSplashHandoffActive)
+                yield return null;
+
+            if (intro != null)
+                intro.ResumeAfterSplashHandoff();
+        }
+        else
+        {
+            intro.Open();
+        }
 
         Debug.Log(
             "[TutorialController] Tutorial intro started."
         );
 
         yield return new WaitUntil(
-            () => introFinished
+            () => introFinished || intro == null
         );
 
         if (tutorialIntroInstance != null)
@@ -850,6 +881,8 @@ public class TutorialController : MonoBehaviour
         if (!IsActive)
             return;
 
+        TutorialTracking.Complete();
+
         // ============================================================
         // REMOVE TUTORIAL EVENT LISTENERS
         // ============================================================
@@ -909,6 +942,7 @@ public class TutorialController : MonoBehaviour
 
         // Prepare the final main menu dialogues.
         menuDialoguePending = true;
+        TutorialReplayBoot.Finish();
 
         SetTutorialActive(false);
 

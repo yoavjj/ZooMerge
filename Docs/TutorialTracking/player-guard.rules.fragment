@@ -1,0 +1,49 @@
+// Review fragment for the existing match /players/{uid}. No independent allow.
+// AND each guard with ALL applicable existing allow conditions.
+function owner() { return request.auth != null && request.auth.uid == uid; }
+function hasV1(d) {
+  return d.get('tutorial', {}) is map && 'v1' in d.get('tutorial', {});
+}
+function clipName(s) { return s is string && s.size() > 0 && s.size() <= 120; }
+function frame(n) { return n is int && n >= 0 && n <= 100000; }
+function validTap(t, win) {
+  return t is map && t.keys().hasAll(['stage','elapsed_ms','device_utc_ms'])
+    && t.keys().hasOnly(['stage','elapsed_ms','device_utc_ms','clip','frame','blend_clip','blend_frame','blend_weight'])
+    && t.elapsed_ms is int && t.elapsed_ms >= 0 && t.device_utc_ms is int
+    && t.stage is string && (win ? t.stage == 'win_before_welcome' : t.stage.matches('intro_[a-z0-9_]{1,64}'))
+    && (('clip' in t) == ('frame' in t))
+    && (!('clip' in t) || (!win && clipName(t.clip) && frame(t.frame)))
+    && (('blend_clip' in t) == ('blend_frame' in t)) && (('blend_clip' in t) == ('blend_weight' in t))
+    && (!('blend_clip' in t) || (!win && clipName(t.blend_clip) && frame(t.blend_frame)
+      && t.blend_weight is number && t.blend_weight >= 0 && t.blend_weight <= 1));
+}
+function validOutcome(v) {
+  return v is map && v.keys().hasAll(['completed','completed_at','attempt_id','route','intro_skipped','win_skipped'])
+    && v.keys().hasOnly(['completed','completed_at','attempt_id','route','intro_skipped','win_skipped','intro_tap','win_tap'])
+    && v.completed == true && v.completed_at == request.time
+    && v.attempt_id is string && v.attempt_id.matches('[0-9a-f]{32}')
+    && v.intro_skipped is bool && v.win_skipped is bool
+    && v.route == (v.win_skipped ? 'win_skip' : 'continue')
+    && v.intro_skipped == ('intro_tap' in v) && v.win_skipped == ('win_tap' in v)
+    && (!v.intro_skipped || validTap(v.intro_tap, false))
+    && (!v.win_skipped || validTap(v.win_tap, true));
+}
+function validInterrupted(i) {
+  return i is map && i.keys().hasOnly(['attempt_id','intro_tap'])
+    && i.attempt_id is string && i.attempt_id.matches('[0-9a-f]{32}') && validTap(i.intro_tap,false);
+}
+function validTutorialMaps(d) {
+  let t = d.get('tutorial', {});
+  return t is map && (!('last_interrupted_v1' in t) || validInterrupted(t.last_interrupted_v1));
+}
+function tutorialCreate() {
+  let d = request.resource.data;
+  return owner() && validTutorialMaps(d) && (!hasV1(d) || validOutcome(d.tutorial.v1));
+}
+function tutorialUpdate() {
+  let d = request.resource.data;
+  return owner() && validTutorialMaps(d) && (hasV1(resource.data)
+    ? hasV1(d) && d.tutorial.v1 == resource.data.tutorial.v1
+    : !hasV1(d) || validOutcome(d.tutorial.v1));
+}
+function tutorialDelete() { return owner() && !hasV1(resource.data); }

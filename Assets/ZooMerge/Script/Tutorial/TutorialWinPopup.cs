@@ -5,6 +5,45 @@ using UnityEngine.UI;
 
 public class TutorialWinPopup : MonoBehaviour
 {
+    [Header("Skip")]
+    [SerializeField] private TutorialSkipTransition skipTransition;
+    [SerializeField] private RectTransform winRoot;
+    [SerializeField] private GameObject skipHolder;
+    [SerializeField] private int skipCurtainOrder = 102;
+    private bool skipping;
+
+    private double trackingOpened;
+
+    private void OnEnable() => trackingOpened = Time.realtimeSinceStartupAsDouble;
+
+    public void SkipToMainMenu()
+    {
+        if (skipping || tutorialFinished || welcomePopupOpened || !CanFinishTutorial())
+            return;
+
+        skipping = true;
+        TutorialTracking.WinTap(trackingOpened);
+        if (outMapRoutine != null)
+        {
+            StopCoroutine(outMapRoutine);
+            outMapRoutine = null;
+        }
+
+        if (skipTransition == null || winRoot == null)
+        {
+            FinishTutorial();
+            return;
+        }
+
+        var transition = Instantiate(skipTransition, winRoot.parent, false);
+        transition.Play(HideCoveredWin, null, FinishTutorial, skipCurtainOrder);
+    }
+
+    private void HideCoveredWin()
+    {
+        if (winRoot != null) winRoot.gameObject.SetActive(false);
+    }
+
     [Header("Refs")]
     [SerializeField]
     private PrefabLibrary prefabLibrary;
@@ -72,7 +111,7 @@ public class TutorialWinPopup : MonoBehaviour
     public void OpenTutorialWelcomePopup()
     {
         // Prevent duplicate popup instances.
-        if (welcomePopupOpened ||
+        if (skipping || tutorialFinished || welcomePopupOpened ||
             welcomePopupInstance != null)
         {
             return;
@@ -139,6 +178,7 @@ public class TutorialWinPopup : MonoBehaviour
             .SetActive(true);
 
         welcomePopupOpened = true;
+        if (skipHolder != null) skipHolder.SetActive(false);
 
         // Only hide the button after opening
         // the Welcome Popup successfully.
@@ -240,7 +280,7 @@ public class TutorialWinPopup : MonoBehaviour
 
     public void PlayMap()
     {
-        if (animator == null ||
+        if (skipping || tutorialFinished || animator == null ||
             string.IsNullOrEmpty(mapTrigger))
         {
             return;
@@ -261,7 +301,7 @@ public class TutorialWinPopup : MonoBehaviour
 
     public void AE_PlayOutMap()
     {
-        if (tutorialFinished ||
+        if (skipping || tutorialFinished ||
             outMapRoutine != null)
         {
             return;
@@ -307,16 +347,18 @@ public class TutorialWinPopup : MonoBehaviour
     // Call at the end of the Out_Map animation.
     public void AE_FinishTutorialAndOpenMainMenu()
     {
-        if (tutorialFinished)
-            return;
+        if (!skipping) FinishTutorial();
+    }
 
+    private bool CanFinishTutorial()
+    {
         if (PopupManager.Instance == null)
         {
             Debug.LogError(
                 "[TutorialWinPopup] PopupManager is missing."
             );
 
-            return;
+            return false;
         }
 
         if (TutorialController.IsActive &&
@@ -326,8 +368,16 @@ public class TutorialWinPopup : MonoBehaviour
                 "[TutorialWinPopup] TutorialController is missing."
             );
 
-            return;
+            return false;
         }
+
+        return true;
+    }
+
+    private void FinishTutorial()
+    {
+        if (this == null || tutorialFinished || !CanFinishTutorial())
+            return;
 
         tutorialFinished = true;
 
@@ -344,6 +394,12 @@ public class TutorialWinPopup : MonoBehaviour
 
         // Open the normal Main Menu.
         PopupManager.Instance.ShowMainMenu();
+
+        if (skipping)
+        {
+            Destroy(winRoot != null ? winRoot.gameObject : gameObject);
+            return;
+        }
 
         // Destroy this popup after a short delay.
         destroyPopupRoutine =
@@ -372,7 +428,7 @@ public class TutorialWinPopup : MonoBehaviour
 
     public void StartButtonPulse()
     {
-        if (welcomePopupOpened)
+        if (skipping || welcomePopupOpened)
             return;
 
         buttonPulse?.StartPulse();

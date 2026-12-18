@@ -158,6 +158,7 @@ public static class BallEventManager
 
     public static void RaiseBallGameOverAlertStarted(BallInfo info, float countdownSeconds)
     {
+        if (TutorialReplayBoot.Playing) return;
         IsGameOverCountdownActive = true;
         OnBallGameOverAlertStarted?.Invoke(info, countdownSeconds);
     }
@@ -197,6 +198,7 @@ public static class BallEventManager
 
     public static void RaiseBallTouchedGameOverLine(BallInfo info, GameOverReason reason)
     {
+        if (TutorialReplayBoot.Playing) return;
         // ✅ if already ended (won or lost), don't do anything
         if (IsGameOver) return;
 

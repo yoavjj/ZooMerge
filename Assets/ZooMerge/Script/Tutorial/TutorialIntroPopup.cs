@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using UnityEngine;
+using UnityEngine.UI;
 
 public class TutorialIntroPopup : MonoBehaviour
 {
@@ -20,6 +21,7 @@ public class TutorialIntroPopup : MonoBehaviour
 
     [Header("Animator")]
     [SerializeField] private Animator animator;
+    [SerializeField] private Image splashReadyBackground;
     [SerializeField] private string inTrigger = "In";
     [SerializeField] private string outTrigger = "Out";
 
@@ -47,15 +49,56 @@ public class TutorialIntroPopup : MonoBehaviour
     [SerializeField]
     private TutorialAnimatedText animatedText;
 
+    [SerializeField] private TutorialSkipTransition skipTransition;
+
+    private bool skipping;
     private Coroutine autoContinueRoutine;
 
     private bool isFinishing;
     private bool finished;
 
+    private double trackingOpened;
+    private float entrancePlaybackSpeed;
+    private bool entranceHeld;
+
+    internal bool IsSplashFrameReady =>
+        (animator == null || animator.isInitialized) &&
+        splashReadyBackground != null &&
+        splashReadyBackground.isActiveAndEnabled &&
+        splashReadyBackground.canvas != null &&
+        splashReadyBackground.canvas.isActiveAndEnabled &&
+        !splashReadyBackground.canvasRenderer.cull &&
+        splashReadyBackground.rectTransform.rect.width > 0f &&
+        splashReadyBackground.rectTransform.rect.height > 0f;
+
+    internal void PrepareForSplashHandoff()
+    {
+        Open();
+        if (animator == null)
+            return;
+
+        entrancePlaybackSpeed = animator.speed;
+        animator.speed = 0f;
+        entranceHeld = true;
+    }
+
+    internal void ResumeAfterSplashHandoff()
+    {
+        trackingOpened = Time.realtimeSinceStartupAsDouble;
+        if (!entranceHeld)
+            return;
+
+        entranceHeld = false;
+        if (animator != null)
+            animator.speed = entrancePlaybackSpeed;
+    }
+
     public void Open()
     {
+        trackingOpened = Time.realtimeSinceStartupAsDouble;
         isFinishing = false;
         finished = false;
+        skipping = false;
 
         ResetPhases();
         StopAutoContinue();
@@ -83,6 +126,8 @@ public class TutorialIntroPopup : MonoBehaviour
     public void ContinueToPhase(
         string triggerName)
     {
+        if (skipping) return;
+
         PhaseSettings phase =
             GetPhase(triggerName);
 
@@ -111,6 +156,8 @@ public class TutorialIntroPopup : MonoBehaviour
     public void StartAutoContinue(
         string triggerName)
     {
+        if (skipping) return;
+
         PhaseSettings phase =
             GetPhase(triggerName);
 
@@ -242,7 +289,35 @@ public class TutorialIntroPopup : MonoBehaviour
         AE_OutFinished();
     }
 
+    public void SkipIntro()
+    {
+        if (finished || skipping)
+            return;
+
+        skipping = true;
+        TutorialTracking.IntroTap(animator, trackingOpened);
+        isFinishing = true;
+        StopAutoContinue();
+
+        if (skipTransition == null)
+        {
+            CompleteIntro(immediate: true);
+            return;
+        }
+
+        var transition = Instantiate(skipTransition, transform.parent, false);
+        transition.Play(
+            () => gameObject.SetActive(false),
+            () => CompleteIntro(immediate: true));
+    }
+
     public void AE_OutFinished()
+    {
+        if (!skipping)
+            CompleteIntro(immediate: false);
+    }
+
+    private void CompleteIntro(bool immediate)
     {
         if (finished)
             return;
@@ -250,10 +325,14 @@ public class TutorialIntroPopup : MonoBehaviour
         finished = true;
         isFinishing = false;
 
+        StopAutoContinue();
+
+        if (immediate)
+            gameObject.SetActive(false);
+
         Finished?.Invoke();
 
-        Destroy(
-            gameObject, 0.25f);
+        Destroy(gameObject, immediate ? 0f : 0.25f);
     }
 
     public void AE_PlayDialogue(

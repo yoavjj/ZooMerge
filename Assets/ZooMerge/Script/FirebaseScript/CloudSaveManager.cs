@@ -284,6 +284,20 @@ public static class CloudSaveManager
             },
         };
 
+        if (!TutorialReplayBoot.SuppressTracking && TutorialTracking.Enabled && TutorialTracking.Matches(FirebaseInitializer.UserId))
+        {
+            var interrupted = TutorialTrackingStore.Read(FirebaseInitializer.UserId, "interrupted");
+            if (interrupted?.intro != null)
+                playerData["tutorial"] = new Dictionary<string, object> {
+                    { "last_interrupted_v1", new Dictionary<string, object> {
+                        { "attempt_id", interrupted.id }, { "intro_tap", new Dictionary<string, object> {
+                            { "stage", interrupted.intro.stage }, { "elapsed_ms", interrupted.intro.elapsedMs },
+                            { "device_utc_ms", interrupted.intro.utcMs }
+                        } }
+                    } }
+                };
+        }
+
         // --- DECISION POINT: NEW VS RETURNING USER ---
         bool createdAtAlreadySet = PlayerPrefs.GetInt(PREF_CREATED_AT_SET, 0) == 1;
 
@@ -297,6 +311,16 @@ public static class CloudSaveManager
             // Returning user: Just update their standard progress
             SyncReturningUser(playerData, daysSinceJoin);
         }
+    }
+
+    private static void ConfirmInterrupted(string uid, Dictionary<string, object> saved)
+    {
+        if (!saved.TryGetValue("tutorial", out var value) || !TutorialTracking.Matches(uid)) return;
+        var tutorial = (Dictionary<string, object>)value;
+        var record = (Dictionary<string, object>)tutorial["last_interrupted_v1"];
+        if (TutorialTrackingStore.Read(uid, "interrupted")?.id != (string)record["attempt_id"]) return;
+        TutorialTrackingStore.Put(uid, "interrupted", null);
+        PlayerPrefs.Save();
     }
 
     // 2. Helper Method for First-Time Users Only
@@ -345,6 +369,7 @@ public static class CloudSaveManager
             }
             else
             {
+                if (!task.IsCanceled) ConfirmInterrupted(userRef.Id, playerData);
                 PlayerPrefs.SetInt(PREF_CREATED_AT_SET, 1);
                 PlayerPrefs.Save();
                 Debug.Log($"[CloudSave] Welcome! Global Account #{task.Result} created.");
@@ -370,12 +395,63 @@ public static class CloudSaveManager
             }
             else
             {
+                if (!task.IsCanceled) ConfirmInterrupted(docRef.Id, playerData);
                 Debug.Log($"[CloudSave] Saved snapshot. User Day: {daysSinceJoin}");
             }
         });
     }
 
-    public static void SyncProgressFromCloud(Action onComplete = null)
+    private static Dictionary<string, object> TapMap(TutorialTrackingStore.Tap tap)
+    {
+        var map = new Dictionary<string, object> {
+            { "stage", tap.stage }, { "elapsed_ms", tap.elapsedMs }, { "device_utc_ms", tap.utcMs }
+        };
+        if (!string.IsNullOrEmpty(tap.clip)) { map["clip"] = tap.clip; map["frame"] = tap.frame; }
+        if (!string.IsNullOrEmpty(tap.blendClip))
+        {
+            map["blend_clip"] = tap.blendClip;
+            map["blend_frame"] = tap.blendFrame;
+            map["blend_weight"] = (double)tap.blendWeight;
+        }
+        return map;
+    }
+
+    private static readonly HashSet<string> tutorialWrites = new HashSet<string>();
+
+    internal static void SaveTutorialOutcome(string uid, TutorialTrackingStore.Attempt outcome)
+    {
+        if (!TutorialTracking.Matches(uid) || !tutorialWrites.Add(uid)) return;
+        try
+        {
+            var record = new Dictionary<string, object> {
+                { "completed", true }, { "completed_at", FieldValue.ServerTimestamp },
+                { "attempt_id", outcome.id }, { "route", outcome.route },
+                { "intro_skipped", outcome.intro != null }, { "win_skipped", outcome.win != null }
+            };
+            if (outcome.intro != null) record["intro_tap"] = TapMap(outcome.intro);
+            if (outcome.win != null) record["win_tap"] = TapMap(outcome.win);
+            var data = new Dictionary<string, object> {
+                { "tutorial", new Dictionary<string, object> { { "v1", record } } }
+            };
+            FirebaseFirestore.DefaultInstance.Collection("players").Document(uid)
+                .SetAsync(data, SetOptions.MergeAll).ContinueWithOnMainThread(task =>
+                {
+                    tutorialWrites.Remove(uid);
+                    if (task.IsCanceled || task.IsFaulted)
+                        Debug.LogWarning("[CloudSave] Tutorial completion pending server reconciliation.");
+                    else if (TutorialTracking.Matches(uid) &&
+                        TutorialTrackingStore.Read(uid, "pending")?.id == outcome.id)
+                        TutorialTrackingStore.Acknowledge(uid);
+                });
+        }
+        catch (Exception error)
+        {
+            tutorialWrites.Remove(uid);
+            Debug.LogWarning("[CloudSave] Tutorial completion remains pending: " + error.GetType().Name);
+        }
+    }
+
+    public static void SyncProgressFromCloud(Action onComplete = null, int tutorialBoot = -1)
     {
         if (string.IsNullOrEmpty(FirebaseInitializer.UserId))
         {
@@ -389,7 +465,7 @@ public static class CloudSaveManager
 
         docRef.GetSnapshotAsync().ContinueWithOnMainThread(task =>
         {
-            if (task.IsFaulted)
+            if (task.IsCanceled || task.IsFaulted)
             {
                 Debug.LogWarning($"[CloudSave] SyncProgressFromCloud failed: {task.Exception}");
                 onComplete?.Invoke();
@@ -397,6 +473,16 @@ public static class CloudSaveManager
             }
 
             var snap = task.Result;
+            if (tutorialBoot >= 0 && TutorialTracking.Enabled)
+            {
+                if (tutorialBoot != TutorialTracking.Boot || !TutorialTracking.Matches(docRef.Id))
+                {
+                    onComplete?.Invoke();
+                    return;
+                }
+                if (!snap.Metadata.IsFromCache && !snap.Metadata.HasPendingWrites)
+                    TutorialTracking.Observe(tutorialBoot, docRef.Id, snap.Exists && snap.ContainsField("tutorial.v1"));
+            }
             if (!snap.Exists)
             {
                 // New user → keep defaults
