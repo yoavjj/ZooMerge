@@ -56,6 +56,7 @@ public class BallChoiceItemUI : SfxBehaviourTirgger
     private Coroutine lockedFadeRoutine;
     private bool isLocked;
     private bool forceFullColor;
+    private bool showingCatTutorial;
 
     public BallType Type { get; private set; }
     public bool IsSelected { get; private set; }
@@ -75,6 +76,18 @@ public class BallChoiceItemUI : SfxBehaviourTirgger
 
         SetSelectionNumberImmediate(false, 0);
         SetLockedStateImmediate(false);
+    }
+
+    private void OnEnable()
+    {
+        // The menu can be hidden and reopened without rebuilding its cards.
+        if (!showingCatTutorial)
+            return;
+
+        if (ShouldShowCatTutorial(isLocked))
+            revealAnimator?.PlayTutorial();
+        else
+            SetCatTutorialPresentation(false);
     }
 
     private void OnDisable()
@@ -120,14 +133,9 @@ public class BallChoiceItemUI : SfxBehaviourTirgger
         Type = type;
         forceFullColor = false;
 
-        bool hideCatFeature =
-            Type == BallType.Cat &&
-            (
-                !BallUnlockFeatureProgress.IsUnlocked ||
-                BallUnlockFeatureProgress.ShouldShowFtue
-            );
-
-        SetCatRevealImmediate(hideCatFeature);
+        bool showCatTutorial = ShouldShowCatTutorial(locked);
+        SetCatTutorialPresentation(showCatTutorial);
+        SetCatRevealImmediate(showCatTutorial);
 
         SetProfileSprite(profileSprite);
         Refresh();
@@ -171,7 +179,26 @@ public class BallChoiceItemUI : SfxBehaviourTirgger
         if (Type != BallType.Cat)
             return;
 
+        SetCatTutorialPresentation(false);
         PlayCatRevealFade();
+    }
+
+    private bool ShouldShowCatTutorial(bool locked)
+    {
+        return Type == BallType.Cat && locked &&
+            (!BallUnlockFeatureProgress.IsUnlocked || BallUnlockFeatureProgress.ShouldShowFtue);
+    }
+
+    private void SetCatTutorialPresentation(bool show)
+    {
+        if (showingCatTutorial == show)
+            return;
+
+        showingCatTutorial = show;
+        if (show)
+            revealAnimator?.PlayTutorial();
+        else
+            revealAnimator?.PlayIntro();
     }
 
     private void SetCatRevealImmediate(bool visible)
@@ -350,6 +377,9 @@ public class BallChoiceItemUI : SfxBehaviourTirgger
 
         forceFullColor = showFullColor;
         isLocked = showLockedOverlay;
+        SetCatTutorialPresentation(false);
+        if (showLockedOverlay)
+            revealAnimator?.PlayLockedIdle();
 
         SetLockedCanvasImmediate(
             showLockedOverlay ? 1f : 0f

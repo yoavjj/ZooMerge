@@ -24,6 +24,13 @@ public class BallCardRevealAnimator : MonoBehaviour
     [Range(0f, 1f)]
     [SerializeField] private float sweep01;
 
+    private static readonly int IntroState =
+        Animator.StringToHash("Base Layer.HeroCardRavealAnimation_Intro");
+    private static readonly int TutorialState =
+        Animator.StringToHash("Base Layer.heroCard_tutorial");
+    private static readonly int LockedIdleState =
+        Animator.StringToHash("Base Layer.heroCard_locked_Idle");
+
     private Material runtimeMaterial;
     private Material originalMaterial;
 
@@ -59,6 +66,16 @@ public class BallCardRevealAnimator : MonoBehaviour
     private void OnDidApplyAnimationProperties()
     {
         Apply();
+    }
+
+    internal void PlayIntro() => PlayCardState(IntroState);
+    internal void PlayTutorial() => PlayCardState(TutorialState);
+    internal void PlayLockedIdle() => PlayCardState(LockedIdleState);
+
+    private void PlayCardState(int state)
+    {
+        if (revealAnimator != null && revealAnimator.isActiveAndEnabled)
+            revealAnimator.Play(state, 0, 0f);
     }
 
     public void PlayReveal()
