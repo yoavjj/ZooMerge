@@ -46,6 +46,11 @@ public class PopupManager : SfxBehaviourTirgger
     [SerializeField, Min(0f)] private float winLosePopupDelay = 0.5f;
     [SerializeField, Min(0f)] private float losePopupDelay = 0.65f;
 
+    [Header("Collect FTUE")]
+    [SerializeField] private TutorialFingerHint collectDoveHint;
+    [SerializeField, Min(0f)] private float collectDoveHintDelay = 1.1f;
+
+    private Coroutine collectDoveHintRoutine;
     private Coroutine winLosePopupRoutine;
     private Coroutine losePopupRoutine;
 
@@ -125,6 +130,7 @@ public class PopupManager : SfxBehaviourTirgger
         BallEventManager.OnReturnToMainMenu -= HandleReturnToMainMenu;
         BallEventManager.OnGameOver -= HandleSessionOver;
 
+        StopCollectDoveHint();
         if (winLosePopupRoutine != null) { StopCoroutine(winLosePopupRoutine); winLosePopupRoutine = null; }
 
         if (losePopupRoutine != null)
@@ -589,6 +595,55 @@ public class PopupManager : SfxBehaviourTirgger
         ShowMainMenu(); // Then show main menu
     }
 
+    public void ShowCollectDoveHint()
+    {
+        if (!isActiveAndEnabled || TutorialController.IsActive || collectDoveHint == null ||
+            mainMenuPopupInstance == null || !mainMenuPopupInstance.activeInHierarchy)
+            return;
+
+        StopCollectDoveHint();
+        collectDoveHintRoutine = StartCoroutine(ShowCollectDoveHintRoutine(mainMenuPopupInstance));
+    }
+
+    private IEnumerator ShowCollectDoveHintRoutine(GameObject menu)
+    {
+        // Let the existing Main Menu In animation bring the dove on-screen.
+        yield return new WaitForSecondsRealtime(collectDoveHintDelay);
+
+        float deadline = Time.unscaledTime + 2f;
+        while (menu != null && menu == mainMenuPopupInstance && menu.activeInHierarchy)
+        {
+            CoinCooldownWidget widget = CoinCooldownWidget.ActiveMenuWidget;
+            if (widget != null && widget.transform.IsChildOf(menu.transform))
+            {
+                var target = widget.ClaimHintTarget;
+                if (target != null && target.isActiveAndEnabled)
+                {
+                    collectDoveHint.PointAt(target);
+                    break;
+                }
+            }
+
+            if (Time.unscaledTime >= deadline)
+                break;
+
+            yield return null;
+        }
+
+        collectDoveHintRoutine = null;
+    }
+
+    private void StopCollectDoveHint()
+    {
+        if (collectDoveHintRoutine != null)
+        {
+            StopCoroutine(collectDoveHintRoutine);
+            collectDoveHintRoutine = null;
+        }
+
+        collectDoveHint?.StopPointing();
+    }
+
     public void InitializeProgressBarNow()
     {
         // if (levelProgressBarSlider == null)
@@ -610,6 +665,7 @@ public class PopupManager : SfxBehaviourTirgger
 
     private void HandleSessionStarted()
     {
+        StopCollectDoveHint();
         isSessionActive = true;
     }
 

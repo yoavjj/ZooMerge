@@ -1,6 +1,7 @@
 using System.Collections;
 using TMPro;
 using UnityEngine;
+using UnityEngine.UI;
 
 public class CoinCooldownWidget : SfxBehaviourTirgger
 {
@@ -17,6 +18,12 @@ public class CoinCooldownWidget : SfxBehaviourTirgger
     [SerializeField] private CoinFlyService coinFlyService; // (e.g. main menu)
     [SerializeField] private RectTransform cooldownCoinSpawnContainer;
     [SerializeField] private CooldownRewardScheduleSO schedule;
+
+    [Header("Dove Hint")]
+    [SerializeField] private Image claimHintTarget;
+
+    public static CoinCooldownWidget ActiveMenuWidget { get; private set; }
+    public Image ClaimHintTarget => claimHintTarget;
 
     [Header("Flight Path")]
     [SerializeField] private bool useDefaultArc = true;
@@ -40,11 +47,17 @@ public class CoinCooldownWidget : SfxBehaviourTirgger
 
         doneStateShown = false;
 
+        if (coinFlyService != null && claimHintTarget != null)
+            ActiveMenuWidget = this;
+
         tickRoutine = StartCoroutine(Tick());
     }
 
     private void OnDisable()
     {
+        if (ActiveMenuWidget == this)
+            ActiveMenuWidget = null;
+
         if (tickRoutine != null)
         {
             StopCoroutine(tickRoutine);

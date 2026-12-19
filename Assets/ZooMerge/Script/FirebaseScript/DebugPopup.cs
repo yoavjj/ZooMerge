@@ -19,6 +19,20 @@ public class DebugPopup : MonoBehaviour
         RefreshReplayLabel();
     }
 
+    public void Debug_ReplayClaimHint()
+    {
+        PopupManager popupManager = PopupManager.Instance;
+        CoinCooldownWidget widget = CoinCooldownWidget.ActiveMenuWidget;
+        var claim = widget != null ? widget.ClaimHintTarget : null;
+        if (popupManager == null || claim == null || !claim.isActiveAndEnabled)
+        {
+            Debug.LogWarning("[DebugPopup] Open Main Menu with the dove’s Claim button visible to replay the hint.");
+            return;
+        }
+
+        popupManager.ShowCollectDoveHint();
+    }
+
     private void RefreshReplayLabel()
     {
         if (replayLabel != null)

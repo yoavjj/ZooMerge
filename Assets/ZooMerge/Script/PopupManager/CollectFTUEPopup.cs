@@ -98,7 +98,9 @@ public class CollectFTUEPopup : MonoBehaviour
         if (action == CloseAction.GoToMainMenu)
         {
             if (owner != null)
-                owner.OnMainMenuButtonPressed();
+                owner.OnCollectFtueGoCollectPressed();
+            else
+                PopupManager.Instance?.ShowCollectDoveHint();
         }
         else if (action == CloseAction.CloseOnly)
         {
