@@ -50,6 +50,10 @@ public class TutorialFingerHint : MonoBehaviour
     [SerializeField, Min(0f), Tooltip("Image height in canvas units. Zero keeps the authored height.")]
     private float claimHeight = 600f;
 
+    [Header("Pointing Spotlight")]
+    [SerializeField] private Image pointingSpotlight;
+    [SerializeField, Min(0f)] private float spotlightPadding = 22f;
+
     [Header("Scale In / Out")]
     [SerializeField, Min(0f)]
     private float scaleInDuration = 0.25f;
@@ -66,7 +70,22 @@ public class TutorialFingerHint : MonoBehaviour
             1f
         );
 
+    private static readonly int FocusRectId = Shader.PropertyToID("_FocusRect");
+    private static readonly int AccentEllipseId = Shader.PropertyToID("_AccentEllipse");
+    private static readonly int DimRectId = Shader.PropertyToID("_DimRect");
+
     private CircleDragInput input;
+    private RectTransform spotlightRect;
+    private CanvasRenderer spotlightRenderer;
+    private Material spotlightMaterial;
+    private bool spotlightHasBounds;
+    private Rect previousTargetRect;
+    private Rect previousAccentRect;
+    private Rect previousSpotlightRect;
+    private Matrix4x4 previousTargetMatrix;
+    private Matrix4x4 previousAccentMatrix;
+    private Matrix4x4 previousSpotlightMatrix;
+    private Vector2Int previousSpotlightScreen;
 
     private Coroutine movementRoutine;
     private Coroutine hideRoutine;
@@ -82,6 +101,8 @@ public class TutorialFingerHint : MonoBehaviour
 
     private bool isShowing;
     private bool isPointing;
+    private Image pointingTarget;
+    private bool pointingDismissRequested;
     private bool previousRaycastTarget;
 
     public bool IsVisible =>
@@ -104,11 +125,25 @@ public class TutorialFingerHint : MonoBehaviour
         }
 
         fingerRoot.gameObject.SetActive(false);
+
+        if (pointingSpotlight != null)
+        {
+            spotlightRect = pointingSpotlight.rectTransform;
+            spotlightRenderer = pointingSpotlight.canvasRenderer;
+            pointingSpotlight.gameObject.SetActive(false);
+        }
     }
 
     private void OnDisable()
     {
+        StopPointing();
         UnsubscribeFromInput();
+    }
+
+    private void OnDestroy()
+    {
+        if (spotlightMaterial != null)
+            Destroy(spotlightMaterial);
     }
 
     public void Play()
@@ -180,7 +215,7 @@ public class TutorialFingerHint : MonoBehaviour
             );
     }
 
-    public void PointAt(Image target)
+    public void PointAt(Image target, RectTransform spotlightAccent = null)
     {
         if (!isActiveAndEnabled || target == null || !target.isActiveAndEnabled ||
             movementRoot == null || fingerRoot == null || fingerImage == null || canvas == null)
@@ -208,14 +243,23 @@ public class TutorialFingerHint : MonoBehaviour
         previousRaycastTarget = fingerImage.raycastTarget;
         fingerImage.raycastTarget = false;
         isPointing = true;
+        pointingTarget = target;
+        pointingDismissRequested = false;
+        CoinCooldownWidget.ClaimAccepted += HandleClaimAccepted;
         fingerRoot.gameObject.SetActive(true);
-        movementRoutine = StartCoroutine(PointRoutine(target.rectTransform, sourceCamera, hintCamera, tipOffset, Mathf.Max(0.1f, pointDuration)));
+        movementRoutine = StartCoroutine(PointRoutine(target.rectTransform, spotlightAccent, sourceCamera, hintCamera, tipOffset, Mathf.Max(0.1f, pointDuration)));
     }
 
     public void StopPointing()
     {
         if (isPointing)
             HideImmediate();
+    }
+
+    private void HandleClaimAccepted(Image target)
+    {
+        if (target == pointingTarget)
+            pointingDismissRequested = true;
     }
 
     private void ApplyImageLayout(float width, float height, float y)
@@ -258,10 +302,10 @@ public class TutorialFingerHint : MonoBehaviour
         return fingerRoot.InverseTransformPoint(tip);
     }
 
-    private IEnumerator PointRoutine(RectTransform target, Camera sourceCamera, Camera hintCamera, Vector3 tipOffset, float duration)
+    private IEnumerator PointRoutine(RectTransform target, RectTransform spotlightAccent, Camera sourceCamera, Camera hintCamera, Vector3 tipOffset, float duration)
     {
         float start = Time.unscaledTime;
-        while (target != null && target.gameObject.activeInHierarchy)
+        while (!pointingDismissRequested && target != null && target.gameObject.activeInHierarchy)
         {
             float elapsed = Time.unscaledTime - start;
             if (elapsed >= duration)
@@ -279,7 +323,9 @@ public class TutorialFingerHint : MonoBehaviour
             if (RectTransformUtility.ScreenPointToLocalPointInRectangle(movementRoot, screenPoint, hintCamera, out Vector2 position))
             {
                 float t = scaleInDuration > 0f ? Mathf.Clamp01(elapsed / scaleInDuration) : 1f;
-                fingerRoot.localScale = baseScale * (t < 1f && scaleCurve != null ? scaleCurve.Evaluate(t) : t);
+                float visibility = t < 1f && scaleCurve != null ? scaleCurve.Evaluate(t) : t;
+                fingerRoot.localScale = baseScale * visibility;
+                UpdateSpotlight(target, rect, spotlightAccent, sourceCamera, hintCamera, visibility);
                 Vector3 tipInParent = movementRoot.InverseTransformVector(fingerRoot.TransformVector(tipOffset));
                 position += claimOffset;
                 fingerRoot.localPosition = new Vector3(position.x - tipInParent.x, position.y - tipInParent.y, baseLocalPosition.z);
@@ -287,12 +333,15 @@ public class TutorialFingerHint : MonoBehaviour
             else
             {
                 fingerRoot.localScale = Vector3.zero;
+                if (spotlightHasBounds)
+                    spotlightRenderer.SetAlpha(0f);
             }
 
             yield return null;
         }
 
-        if (target != null && target.gameObject.activeInHierarchy)
+        // An accepted claim can hide its button before the next frame. Still play the exit.
+        if (pointingDismissRequested || (target != null && target.gameObject.activeInHierarchy))
             yield return HideRoutine();
         else
         {
@@ -304,12 +353,106 @@ public class TutorialFingerHint : MonoBehaviour
         movementRoutine = null;
     }
 
+    private void UpdateSpotlight(RectTransform target, Rect targetRect, RectTransform accent, Camera sourceCamera, Camera hintCamera, float visibility)
+    {
+        if (spotlightRect == null)
+            return;
+
+        Rect dimRect = spotlightRect.rect;
+        Matrix4x4 targetMatrix = target.localToWorldMatrix;
+        Matrix4x4 dimMatrix = spotlightRect.localToWorldMatrix;
+        var screen = new Vector2Int(Screen.width, Screen.height);
+        bool hasAccent = accent != null && accent.gameObject.activeInHierarchy;
+        Rect accentRect = hasAccent ? accent.rect : default;
+        Matrix4x4 accentMatrix = hasAccent ? accent.localToWorldMatrix : default;
+
+        if (!spotlightHasBounds || targetRect != previousTargetRect || dimRect != previousSpotlightRect ||
+            targetMatrix != previousTargetMatrix || dimMatrix != previousSpotlightMatrix || screen != previousSpotlightScreen ||
+            accentRect != previousAccentRect || accentMatrix != previousAccentMatrix)
+        {
+            if (!TryProjectSpotlightBounds(targetRect, targetMatrix, sourceCamera, hintCamera, out Vector4 focusBounds))
+            {
+                DisableSpotlight();
+                return;
+            }
+
+            Vector4 accentBounds = Vector4.zero;
+            if (hasAccent)
+                TryProjectSpotlightBounds(accentRect, accentMatrix, sourceCamera, hintCamera, out accentBounds);
+
+            if (spotlightMaterial == null)
+            {
+                spotlightMaterial = new Material(pointingSpotlight.material);
+                pointingSpotlight.material = spotlightMaterial;
+            }
+
+            spotlightMaterial.SetVector(FocusRectId, focusBounds);
+            spotlightMaterial.SetVector(AccentEllipseId, accentBounds);
+            spotlightMaterial.SetVector(DimRectId, new Vector4(dimRect.xMin, dimRect.yMin, dimRect.width, dimRect.height));
+
+            previousTargetRect = targetRect;
+            previousAccentRect = accentRect;
+            previousSpotlightRect = dimRect;
+            previousTargetMatrix = targetMatrix;
+            previousAccentMatrix = accentMatrix;
+            previousSpotlightMatrix = dimMatrix;
+            previousSpotlightScreen = screen;
+            if (!spotlightHasBounds)
+            {
+                spotlightHasBounds = true;
+                pointingSpotlight.gameObject.SetActive(true);
+            }
+        }
+
+        float alpha = Mathf.Clamp01(visibility);
+        if (spotlightRenderer.GetAlpha() != alpha)
+            spotlightRenderer.SetAlpha(alpha);
+    }
+
+    private bool TryProjectSpotlightBounds(Rect rect, Matrix4x4 matrix, Camera sourceCamera, Camera hintCamera, out Vector4 bounds)
+    {
+        bounds = Vector4.zero;
+        if (rect.width <= 0f || rect.height <= 0f)
+            return false;
+
+        Vector2 min = new Vector2(float.PositiveInfinity, float.PositiveInfinity);
+        Vector2 max = new Vector2(float.NegativeInfinity, float.NegativeInfinity);
+        for (int i = 0; i < 4; i++)
+        {
+            var corner = new Vector3((i & 1) == 0 ? rect.xMin : rect.xMax, (i & 2) == 0 ? rect.yMin : rect.yMax, 0f);
+            Vector2 screen = RectTransformUtility.WorldToScreenPoint(sourceCamera, matrix.MultiplyPoint3x4(corner));
+            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(spotlightRect, screen, hintCamera, out Vector2 local))
+                return false;
+
+            min = Vector2.Min(min, local);
+            max = Vector2.Max(max, local);
+        }
+
+        Vector2 center = (min + max) * 0.5f;
+        Vector2 halfSize = (max - min) * 0.5f + Vector2.one * spotlightPadding;
+        bounds = new Vector4(center.x, center.y, halfSize.x, halfSize.y);
+        return true;
+    }
+
+    private void DisableSpotlight()
+    {
+        if (!spotlightHasBounds)
+            return;
+
+        spotlightHasBounds = false;
+        pointingSpotlight.gameObject.SetActive(false);
+    }
+
     private void EndPointing()
     {
         if (!isPointing)
             return;
 
         isPointing = false;
+        CoinCooldownWidget.ClaimAccepted -= HandleClaimAccepted;
+        pointingTarget = null;
+        pointingDismissRequested = false;
+        DisableSpotlight();
         fingerImage.raycastTarget = previousRaycastTarget;
     }
 
@@ -445,6 +588,7 @@ public class TutorialFingerHint : MonoBehaviour
     {
         Vector3 startScale =
             fingerRoot.localScale;
+        float startDimAlpha = spotlightHasBounds ? spotlightRenderer.GetAlpha() : 0f;
 
         float elapsed = 0f;
 
@@ -473,6 +617,9 @@ public class TutorialFingerHint : MonoBehaviour
                     Vector3.zero,
                     t
                 );
+
+            if (spotlightHasBounds)
+                spotlightRenderer.SetAlpha(startDimAlpha * (1f - Mathf.Clamp01(t)));
 
             yield return null;
         }

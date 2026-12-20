@@ -114,6 +114,7 @@ public class PopupManager : SfxBehaviourTirgger
         BallEventManager.OnBallTouchedGameOverLine += HandleBallTouchedGameOverLine;
         WinLosePopup.OnWinLoseClosed += UnlockEndPopup;
 
+        BallEventManager.OnMainMenuPopupOpened += HandleMainMenuOpenedForClaimHint;
         BallEventManager.OnSessionStarted += HandleSessionStarted;
         BallEventManager.OnReturnToMainMenu += HandleReturnToMainMenu;
         BallEventManager.OnGameOver += HandleSessionOver;
@@ -126,6 +127,7 @@ public class PopupManager : SfxBehaviourTirgger
         BallEventManager.OnBallTouchedGameOverLine -= HandleBallTouchedGameOverLine;
         WinLosePopup.OnWinLoseClosed -= UnlockEndPopup;
 
+        BallEventManager.OnMainMenuPopupOpened -= HandleMainMenuOpenedForClaimHint;
         BallEventManager.OnSessionStarted -= HandleSessionStarted;
         BallEventManager.OnReturnToMainMenu -= HandleReturnToMainMenu;
         BallEventManager.OnGameOver -= HandleSessionOver;
@@ -595,31 +597,53 @@ public class PopupManager : SfxBehaviourTirgger
         ShowMainMenu(); // Then show main menu
     }
 
-    public void ShowCollectDoveHint()
+    private void HandleMainMenuOpenedForClaimHint() => TryShowDeferredCollectDoveHint();
+
+    public void TryShowDeferredCollectDoveHint(bool menuAlreadyOpen = false)
+    {
+        if (CooldownRewardProgress.HasPendingClaimHint && collectDoveHintRoutine == null)
+            StartCollectDoveHint(menuAlreadyOpen ? 0f : collectDoveHintDelay, deferred: true);
+    }
+
+    public void ShowCollectDoveHint() => StartCollectDoveHint(collectDoveHintDelay, deferred: false);
+
+    private void StartCollectDoveHint(float delay, bool deferred)
     {
         if (!isActiveAndEnabled || TutorialController.IsActive || collectDoveHint == null ||
             mainMenuPopupInstance == null || !mainMenuPopupInstance.activeInHierarchy)
             return;
 
         StopCollectDoveHint();
-        collectDoveHintRoutine = StartCoroutine(ShowCollectDoveHintRoutine(mainMenuPopupInstance));
+        collectDoveHintRoutine = StartCoroutine(ShowCollectDoveHintRoutine(mainMenuPopupInstance, delay, deferred));
     }
 
-    private IEnumerator ShowCollectDoveHintRoutine(GameObject menu)
+    private IEnumerator ShowCollectDoveHintRoutine(GameObject menu, float delay, bool deferred)
     {
-        // Let the existing Main Menu In animation bring the dove on-screen.
-        yield return new WaitForSecondsRealtime(collectDoveHintDelay);
+        // Wait for the menu entrance or let the popup's Out finish this frame.
+        if (delay > 0f)
+            yield return new WaitForSecondsRealtime(delay);
+        else
+            yield return null;
 
         float deadline = Time.unscaledTime + 2f;
         while (menu != null && menu == mainMenuPopupInstance && menu.activeInHierarchy)
         {
+            if (deferred && !CooldownRewardProgress.HasPendingClaimHint)
+                break;
+
             CoinCooldownWidget widget = CoinCooldownWidget.ActiveMenuWidget;
             if (widget != null && widget.transform.IsChildOf(menu.transform))
             {
+                // If Claim is still cooling down, the widget retries when it becomes ready.
+                if (deferred && !CoinCooldown.IsReadyToCollect())
+                    break;
+
                 var target = widget.ClaimHintTarget;
-                if (target != null && target.isActiveAndEnabled)
+                if (target != null && target.isActiveAndEnabled && collectDoveHint.isActiveAndEnabled)
                 {
-                    collectDoveHint.PointAt(target);
+                    collectDoveHint.PointAt(target, widget.DoveHintArtwork);
+                    if (deferred && collectDoveHint.IsVisible)
+                        CooldownRewardProgress.MarkClaimHintShown();
                     break;
                 }
             }

@@ -95,17 +95,27 @@ public class CollectFTUEPopup : MonoBehaviour
         CloseAction action = closeAction;
         closeAction = CloseAction.None;
 
-        if (action == CloseAction.GoToMainMenu)
+        // The Out clip fades the backdrop; deactivate its raycasts before revealing Claim.
+        gameObject.SetActive(false);
+
+        if (action != CloseAction.None)
         {
-            if (owner != null)
+            CooldownRewardProgress.QueueClaimHint();
+
+            if (owner == null)
+            {
+                // Reopened from Main Menu: either choice reveals the existing Claim hint.
+                PopupManager.Instance?.TryShowDeferredCollectDoveHint(menuAlreadyOpen: true);
+            }
+            else if (action == CloseAction.GoToMainMenu)
+            {
                 owner.OnCollectFtueGoCollectPressed();
+            }
             else
-                PopupManager.Instance?.ShowCollectDoveHint();
-        }
-        else if (action == CloseAction.CloseOnly)
-        {
-            if (owner != null)
+            {
+                // Stay in gameplay. Main Menu opens the queued hint on the next visit.
                 owner.OnCollectFtueClosed();
+            }
         }
 
         Destroy(gameObject, 1.2f);

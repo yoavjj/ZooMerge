@@ -21,9 +21,13 @@ public class CoinCooldownWidget : SfxBehaviourTirgger
 
     [Header("Dove Hint")]
     [SerializeField] private Image claimHintTarget;
+    [SerializeField] private RectTransform doveHintArtwork;
+
+    public static event System.Action<Image> ClaimAccepted;
 
     public static CoinCooldownWidget ActiveMenuWidget { get; private set; }
     public Image ClaimHintTarget => claimHintTarget;
+    public RectTransform DoveHintArtwork => doveHintArtwork;
 
     [Header("Flight Path")]
     [SerializeField] private bool useDefaultArc = true;
@@ -76,6 +80,9 @@ public class CoinCooldownWidget : SfxBehaviourTirgger
                     doneStateShown = true;
                     if (cooldownAnimator != null && !string.IsNullOrEmpty(doneTrigger))
                         cooldownAnimator.SetTrigger(doneTrigger);
+
+                    if (ActiveMenuWidget == this && CooldownRewardProgress.HasPendingClaimHint)
+                        PopupManager.Instance?.TryShowDeferredCollectDoveHint();
                 }
 
                 // When ready, we can stop updating the timer text (optional)
@@ -96,6 +103,9 @@ public class CoinCooldownWidget : SfxBehaviourTirgger
     {
         if (!CoinCooldown.IsReadyToCollect())
             return;
+
+        if (claimHintTarget != null)
+            ClaimAccepted?.Invoke(claimHintTarget);
 
         int coinsToGrant = CoinCooldown.RewardCoins; // snapshot
 
@@ -134,6 +144,7 @@ public class CoinCooldownWidget : SfxBehaviourTirgger
         CoinCooldown.CooldownSeconds = nextStep.cooldownSeconds;
 
         // ✅ restart cooldown with new duration
+        CooldownRewardProgress.MarkClaimed();
         CoinCooldown.RestartCooldown();
 
         doneStateShown = false;

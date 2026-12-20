@@ -86,21 +86,17 @@ public static class PlayerProgress
         => galaxyId == CheckpointGalaxyId && levelInGalaxy == CheckpointLevelInGalaxy;
 
     public static bool IsTutorialUnlimited(int galaxyId, int levelInGalaxy)
-=> galaxyId == 1 && levelInGalaxy == 1;
+        => galaxyId == 1 && levelInGalaxy == 1;
 
-    // ✅ Only the "next level after checkpoint" is gated (simple friendly loop)
+    // Use the same retry rule for session entry, losses and the HUD.
     public static bool IsOnNewLevel(int galaxyId, int levelInGalaxy)
-    {
-        // Only Galaxy 1 Level 1 is unlimited
-        if (IsTutorialUnlimited(galaxyId, levelInGalaxy))
-            return false;
-
-        // Everything else is gated (or you can later make this smarter)
-        return true;
-    }
+        => !IsTutorialUnlimited(galaxyId, levelInGalaxy) &&
+           HeartFeatureProgress.IsFeatureUnlocked &&
+           HeartFeatureProgress.HasShownFtue &&
+           !PendingHeartShouldShowUnlimited;
 
     public static bool HasRetryLimitForCurrentLevel()
-        => !IsTutorialUnlimited(LastGalaxyId, LastLevelInGalaxy);
+        => IsOnNewLevel(LastGalaxyId, LastLevelInGalaxy);
 
     // ✅ What WinLosePopup should check for gating
     public static int CurrentLevelRetriesRemaining()

@@ -2,6 +2,9 @@ using System.Collections;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.Controls;
+using UnityEngine.InputSystem.UI;
 
 public class TutorialDialogueView : MonoBehaviour
 {
@@ -43,6 +46,21 @@ public class TutorialDialogueView : MonoBehaviour
     [Header("GameObject Control")]
     [SerializeField]
     private GameObject targetObject;
+
+    [Header("Menu Dialogue Input")]
+    [SerializeField] private InputSystemUIInputModule menuInput;
+    [SerializeField, Min(0f)] private float fastFinalHold = 0.35f;
+    [SerializeField, Min(1f)] private float fastOutMultiplier = 1.8f;
+
+    private InputAction menuClick;
+    private ButtonControl pressedButton;
+    private bool menuInputLocked;
+    private bool enabledMenuClick;
+    private bool fastExit;
+    private bool acceleratedOut;
+    private float outOriginalSpeed;
+    private int dialogueTapCount;
+    private Coroutine unlockAfterRelease;
 
     private Coroutine showRoutine;
     private Coroutine textPlayback;
@@ -152,6 +170,14 @@ public class TutorialDialogueView : MonoBehaviour
     {
         HideImmediate();
 
+        var first = database != null ? database.Get(firstId) : null;
+        var second = database != null ? database.Get(secondId) : null;
+        if (first == null || second == null || dialogueRoot == null || dialogueText == null)
+            return;
+
+        if (first.autoHide && second.autoHide)
+            LockMenuInput();
+
         StartDialogue(
             database,
             firstId,
@@ -163,6 +189,121 @@ public class TutorialDialogueView : MonoBehaviour
     // ============================================================
     // START DIALOGUE
     // ============================================================
+
+    private void LockMenuInput()
+    {
+        if (menuInput == null || !menuInput.isActiveAndEnabled)
+            return;
+
+        menuClick = menuInput.leftClick != null ? menuInput.leftClick.action : null;
+        menuInputLocked = true;
+        // Disabling the UI module also clears any pending press on a menu button.
+        menuInput.enabled = false;
+
+        if (menuClick == null)
+            return;
+
+        enabledMenuClick = !menuClick.enabled;
+        if (enabledMenuClick)
+            menuClick.Enable();
+
+        menuClick.performed += HandleDialogueTap;
+        menuClick.canceled += HandleDialogueTap;
+    }
+
+    private void HandleDialogueTap(InputAction.CallbackContext context)
+    {
+        if (context.control is not ButtonControl button)
+            return;
+
+        if (context.ReadValueAsButton())
+        {
+            if (pressedButton == null)
+                pressedButton = button;
+            return;
+        }
+
+        if (pressedButton != button)
+            return;
+
+        pressedButton = null;
+        if (context.canceled || fastExit || unlockAfterRelease != null)
+            return;
+
+        if (++dialogueTapCount < 2)
+            return;
+
+        fastExit = true;
+        if (hideInProgress)
+            ApplyFastOut();
+    }
+
+    private void ApplyFastOut()
+    {
+        if (!fastExit || acceleratedOut || dialogueAnimator == null)
+            return;
+
+        outOriginalSpeed = dialogueAnimator.speed;
+        acceleratedOut = true;
+        dialogueAnimator.speed = outOriginalSpeed * fastOutMultiplier;
+    }
+
+    private void FinishMenuPair(bool waitForRelease)
+    {
+        if (acceleratedOut && dialogueAnimator != null)
+            dialogueAnimator.speed = outOriginalSpeed;
+        acceleratedOut = false;
+        fastExit = false;
+        dialogueTapCount = 0;
+
+        if (!menuInputLocked)
+            return;
+
+        if (unlockAfterRelease != null)
+        {
+            StopCoroutine(unlockAfterRelease);
+            unlockAfterRelease = null;
+        }
+
+        if (waitForRelease && pressedButton != null && pressedButton.isPressed)
+            unlockAfterRelease = StartCoroutine(RestoreMenuAfterRelease());
+        else
+            RestoreMenuInput();
+    }
+
+    private IEnumerator RestoreMenuAfterRelease()
+    {
+        // A press started on the dialogue must not click through after Out.
+        do { yield return null; }
+        while (pressedButton != null && pressedButton.isPressed);
+
+        unlockAfterRelease = null;
+        RestoreMenuInput();
+    }
+
+    private void RestoreMenuInput()
+    {
+        if (menuClick != null)
+        {
+            menuClick.performed -= HandleDialogueTap;
+            menuClick.canceled -= HandleDialogueTap;
+            if (enabledMenuClick)
+                menuClick.Disable();
+        }
+
+        menuClick = null;
+        enabledMenuClick = false;
+        pressedButton = null;
+        menuInputLocked = false;
+
+        if (menuInput != null)
+            menuInput.enabled = true;
+    }
+
+    private void OnDisable()
+    {
+        FinishMenuPair(false);
+    }
 
     private void StartDialogue(
         TutorialDialogueData database,
@@ -534,10 +675,18 @@ public class TutorialDialogueView : MonoBehaviour
         {
             if (data.autoHideDelay > 0f)
             {
-                yield return
-                    new WaitForSecondsRealtime(
-                        data.autoHideDelay
-                    );
+                if (keepOpen && menuInputLocked)
+                {
+                    float holdStarted = Time.unscaledTime;
+                    while (Time.unscaledTime - holdStarted < (fastExit
+                               ? Mathf.Min(fastFinalHold, data.autoHideDelay)
+                               : data.autoHideDelay))
+                        yield return null;
+                }
+                else
+                {
+                    yield return new WaitForSecondsRealtime(data.autoHideDelay);
+                }
             }
 
             // ----------------------------------------------------
@@ -651,6 +800,7 @@ public class TutorialDialogueView : MonoBehaviour
         {
             // Cancel a pending display delay.
             CancelPlayback();
+            FinishMenuPair(false);
             return;
         }
 
@@ -664,12 +814,13 @@ public class TutorialDialogueView : MonoBehaviour
 
         hideInProgress = true;
 
-        if (dialogueAnimator == null)
+        if (dialogueAnimator == null || !dialogueAnimator.isActiveAndEnabled)
         {
             HideImmediate();
             return;
         }
 
+        ApplyFastOut();
         dialogueAnimator.ResetTrigger(TR_In);
         dialogueAnimator.ResetTrigger(TR_Out);
 
@@ -679,6 +830,7 @@ public class TutorialDialogueView : MonoBehaviour
 
     public void HideImmediate()
     {
+        FinishMenuPair(false);
         StopCurrentShow();
 
         hideInProgress =
@@ -724,6 +876,8 @@ public class TutorialDialogueView : MonoBehaviour
         dialogueRoot.gameObject.SetActive(
             false
         );
+
+        FinishMenuPair(true);
 
         // If another dialogue requested playback
         // while Out was running, start it only now.

@@ -533,15 +533,15 @@ public class WinLosePopup : SfxBehaviourTirgger
 
     public void OnMainMenuButtonPressed()
     {
-        ReturnToMainMenu(false);
+        ReturnToMainMenu();
     }
 
     public void OnCollectFtueGoCollectPressed()
     {
-        ReturnToMainMenu(true);
+        ReturnToMainMenu();
     }
 
-    private void ReturnToMainMenu(bool showDoveHint)
+    private void ReturnToMainMenu()
     {
         PlayUiSfx(SfxCue.ButtonClick);
 
@@ -554,13 +554,7 @@ public class WinLosePopup : SfxBehaviourTirgger
 
         AnalyticsEvents.MainMenuEnter("from_game");
 
-        PopupManager popupManager = PopupManager.Instance;
-        if (popupManager != null)
-        {
-            popupManager.ConfirmReturnToMainMenu();
-            if (showDoveHint)
-                popupManager.ShowCollectDoveHint();
-        }
+        PopupManager.Instance?.ConfirmReturnToMainMenu();
 
         PlayPopupOut("Out");
         Destroy(gameObject, 1f);

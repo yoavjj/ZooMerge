@@ -523,7 +523,7 @@ public class MainMenuUI : SfxBehaviourTirgger
                 mainMenuOverlayContainer
             );
 
-        // The popup should only appear once.
+        // Once per launch until the player claims the first reward.
         CooldownRewardProgress.MarkFtueShown();
 
         Debug.Log(

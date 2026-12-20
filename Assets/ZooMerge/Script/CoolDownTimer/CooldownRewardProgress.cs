@@ -11,6 +11,20 @@ public static class CooldownRewardProgress
     private const string KEY_FTUE_SHOWN =
         "CooldownReward_FtueShown";
 
+    private const string KEY_FTUE_AWAITING_CLAIM = "CooldownReward_FtueAwaitingClaim";
+
+    private static bool ftueShownThisLaunch;
+    private static bool claimHintPending;
+
+    public static bool HasPendingClaimHint => claimHintPending;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetLaunchState()
+    {
+        ftueShownThisLaunch = false;
+        claimHintPending = false;
+    }
+
     public static int StepIndex
     {
         get =>
@@ -34,10 +48,9 @@ public static class CooldownRewardProgress
 
     public static bool ShouldShowFtue =>
         IsFeatureUnlocked &&
-        PlayerPrefs.GetInt(
-            KEY_FTUE_SHOWN,
-            0
-        ) == 0;
+        !ftueShownThisLaunch &&
+        (PlayerPrefs.GetInt(KEY_FTUE_SHOWN, 0) == 0 ||
+         PlayerPrefs.GetInt(KEY_FTUE_AWAITING_CLAIM, 0) == 1);
 
     public static void UnlockFeature()
     {
@@ -67,11 +80,38 @@ public static class CooldownRewardProgress
         if (!IsFeatureUnlocked)
             return;
 
-        PlayerPrefs.SetInt(
-            KEY_FTUE_SHOWN,
-            1
-        );
+        ftueShownThisLaunch = true;
+        PlayerPrefs.SetInt(KEY_FTUE_SHOWN, 1);
+        PlayerPrefs.SetInt(KEY_FTUE_AWAITING_CLAIM, 1);
+        PlayerPrefs.Save();
+    }
 
+    public static void QueueClaimHint()
+    {
+        if (IsFeatureUnlocked && PlayerPrefs.GetInt(KEY_FTUE_AWAITING_CLAIM, 0) == 1)
+            claimHintPending = true;
+    }
+
+    public static void MarkClaimHintShown() => claimHintPending = false;
+
+    // Saved together with the existing cooldown restart; no extra save or network call.
+    public static void MarkClaimed()
+    {
+        claimHintPending = false;
+        if (!IsFeatureUnlocked)
+            return;
+
+        PlayerPrefs.SetInt(KEY_FTUE_SHOWN, 1);
+        PlayerPrefs.DeleteKey(KEY_FTUE_AWAITING_CLAIM);
+    }
+
+    public static void ResetFeature()
+    {
+        ResetLaunchState();
+        PlayerPrefs.DeleteKey(KEY_FEATURE_UNLOCKED);
+        PlayerPrefs.DeleteKey(KEY_FTUE_SHOWN);
+        PlayerPrefs.DeleteKey(KEY_FTUE_AWAITING_CLAIM);
+        PlayerPrefs.DeleteKey(KEY_STEP_INDEX);
         PlayerPrefs.Save();
     }
 
@@ -104,19 +144,7 @@ public static class CooldownRewardProgress
 
     public static void DebugResetFeature()
     {
-        PlayerPrefs.DeleteKey(
-            KEY_FEATURE_UNLOCKED
-        );
-
-        PlayerPrefs.DeleteKey(
-            KEY_FTUE_SHOWN
-        );
-
-        PlayerPrefs.DeleteKey(
-            KEY_STEP_INDEX
-        );
-
-        PlayerPrefs.Save();
+        ResetFeature();
 
         Debug.Log(
             "[CooldownRewardProgress] " +

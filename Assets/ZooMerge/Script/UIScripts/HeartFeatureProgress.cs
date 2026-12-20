@@ -7,7 +7,9 @@ public static class HeartFeatureProgress
 
     public static bool IsFeatureUnlocked => PlayerPrefs.GetInt(KEY_FEATURE_UNLOCKED, 0) == 1;
 
-    public static bool ShouldShowFtue => IsFeatureUnlocked && PlayerPrefs.GetInt(KEY_FTUE_SHOWN, 0) == 0;
+    public static bool HasShownFtue => PlayerPrefs.GetInt(KEY_FTUE_SHOWN, 0) == 1;
+
+    public static bool ShouldShowFtue => IsFeatureUnlocked && !HasShownFtue;
 
     public static void UnlockFeature()
     {

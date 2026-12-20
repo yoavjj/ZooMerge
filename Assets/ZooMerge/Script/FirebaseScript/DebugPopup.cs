@@ -234,10 +234,7 @@ public class DebugPopup : MonoBehaviour
         // RESET COIN COOLDOWN FEATURE
         // --------------------------------
 
-        CooldownRewardProgress.ResetSteps();
-
-        PlayerPrefs.DeleteKey("CooldownReward_FeatureUnlocked");
-        PlayerPrefs.DeleteKey("CooldownReward_FtueShown");
+        CooldownRewardProgress.ResetFeature();
         PlayerPrefs.DeleteKey("CoinCooldown_EndUtcTicks");
 
         PlayerPrefs.Save();

@@ -308,17 +308,19 @@ public class GameHealthManager : MonoBehaviour
 
         int amount = Mathf.Max(1, reward.amount);
 
-        bool cameFromUnlimitedTutorial = PlayerProgress.IsTutorialUnlimited(
-            MergeLevelManager.CurrentGalaxyId,
-            MergeLevelManager.CurrentLevelInGalaxy
-        );
+        // Keep retries unlimited through the first kit flight, wherever it is configured.
+        bool keepUnlimitedUntilCollected = !HeartFeatureProgress.HasShownFtue ||
+            PlayerProgress.IsTutorialUnlimited(
+                MergeLevelManager.CurrentGalaxyId,
+                MergeLevelManager.CurrentLevelInGalaxy
+            );
 
         // First Heart reward also unlocks the Heart feature.
         HeartFeatureProgress.UnlockFeature();
 
         PlayerProgress.SetPendingHeartReward(
             amount,
-            cameFromUnlimitedTutorial
+            keepUnlimitedUntilCollected
         );
 
         Debug.Log($"[GameHealthManager] Pending heart reward saved: {amount}");
