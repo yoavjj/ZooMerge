@@ -1,4 +1,5 @@
 using System.Collections;
+using Spine.Unity;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -16,6 +17,10 @@ public class HeartIntroAnimation : SfxBehaviourTirgger
 
     [Header("FTUE")]
     [SerializeField] private Button ftueContinueButton;
+    [SerializeField] private SkeletonGraphic ftueRepairKitSpine;
+
+    private const string RepairKitDialogueId = "Ftue_Text_1";
+    private const float RepairKitSettleDuration = 0.18f;
 
     private Coroutine routine;
     private bool blockingFlight;
@@ -91,6 +96,9 @@ public class HeartIntroAnimation : SfxBehaviourTirgger
 
         animator.Update(0f);
 
+        if (showFtue)
+            TutorialController.Instance?.PlayTutorialDialogue(RepairKitDialogueId);
+
         routine = null;
     }
 
@@ -100,6 +108,8 @@ public class HeartIntroAnimation : SfxBehaviourTirgger
             return;
 
         closingFtue = true;
+        TutorialController.Instance?.HideTutorialDialogue(RepairKitDialogueId);
+        SettleRepairKitPose();
 
         if (ftueContinueButton != null)
             ftueContinueButton.interactable = false;
@@ -112,6 +122,23 @@ public class HeartIntroAnimation : SfxBehaviourTirgger
 
         animator.ResetTrigger(outTrigger);
         animator.SetTrigger(outTrigger);
+    }
+
+    private void SettleRepairKitPose()
+    {
+        if (ftueRepairKitSpine == null || !ftueRepairKitSpine.isActiveAndEnabled)
+            return;
+
+        var state = ftueRepairKitSpine.AnimationState;
+        var bounce = state?.GetCurrent(0);
+        if (bounce == null)
+            return;
+
+        // Blend from the exact pose on tap, then hold frame one during flight.
+        bounce.TimeScale = 0f;
+        var restingPose = state.SetAnimation(0, bounce.Animation, false);
+        restingPose.MixDuration = RepairKitSettleDuration;
+        restingPose.TimeScale = 0f;
     }
 
     // Animation Event on the LAST frame of the FTUE Out animation.

@@ -1054,6 +1054,11 @@ public class TutorialController : MonoBehaviour
         );
     }
 
+    public void HideTutorialDialogue(string dialogueId)
+    {
+        dialogueView?.HideIfPlaying(dialogueId);
+    }
+
     private void PlayTutorialDialogue(
         string dialogueId,
         float delay)

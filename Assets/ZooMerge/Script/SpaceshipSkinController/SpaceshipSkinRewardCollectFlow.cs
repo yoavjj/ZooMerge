@@ -19,6 +19,9 @@ public class SpaceshipSkinRewardCollectFlow
     [SerializeField]
     private Button rejectButton;
 
+    [SerializeField]
+    private GameObject rejectButtonHolder;
+
     [Header("Choice Animator")]
     [SerializeField]
     private Animator collectAnimator;
@@ -122,12 +125,12 @@ public class SpaceshipSkinRewardCollectFlow
             return;
         }
 
-        if (rejectButton != null)
-        {
-            rejectButton.gameObject.SetActive(
-                allowReject
-            );
-        }
+        GameObject rejectVisibilityTarget = rejectButtonHolder != null
+            ? rejectButtonHolder
+            : rejectButton != null ? rejectButton.gameObject : null;
+
+        if (rejectVisibilityTarget != null)
+            rejectVisibilityTarget.SetActive(allowReject);
 
         Sprite oldSprite =
             skinController.CurrentSprite;
@@ -227,14 +230,13 @@ public class SpaceshipSkinRewardCollectFlow
             SfxCue.ButtonClick
         );
 
-        PlayChoiceOut();
-
         SpaceshipSkinProgress.ClearRejected(
             pendingSkinId
         );
 
         revealAnimator.PlayPreparedReveal(
-            HandleClaimFinished
+            HandleClaimFinished,
+            PlayChoiceOut
         );
     }
 

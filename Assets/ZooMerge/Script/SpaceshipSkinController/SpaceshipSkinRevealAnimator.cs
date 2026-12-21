@@ -54,6 +54,7 @@ public class SpaceshipSkinRevealAnimator : SfxBehaviourTirgger
     private Material runtimeMat;
     private Sprite pendingFinalSprite;
     private Action revealFinished;
+    private Action preparedRevealVisualFinished;
     public event Action CollectReady;
 
     private Sprite pendingOriginalSprite;
@@ -225,9 +226,11 @@ public class SpaceshipSkinRevealAnimator : SfxBehaviourTirgger
     }
 
     public void PlayPreparedReveal(
-        Action onComplete = null)
+        Action onComplete = null,
+        Action onRevealVisualFinished = null)
     {
         revealFinished = onComplete;
+        preparedRevealVisualFinished = onRevealVisualFinished;
         applyNewSkinOnFinish = true;
 
         if (revealAnimator == null)
@@ -382,6 +385,13 @@ public class SpaceshipSkinRevealAnimator : SfxBehaviourTirgger
         }
     }
 
+    public void AE_PreparedRevealVisualFinished()
+    {
+        Action callback = preparedRevealVisualFinished;
+        preparedRevealVisualFinished = null;
+        callback?.Invoke();
+    }
+
     // Call this at the END of the animation via Animation Event
     public void AE_FinishReveal()
     {
@@ -419,6 +429,8 @@ public class SpaceshipSkinRevealAnimator : SfxBehaviourTirgger
         pendingOriginalSprite = null;
         applyNewSkinOnFinish = false;
 
+        // Fallback if no Animator is assigned or the reveal clip has no event.
+        AE_PreparedRevealVisualFinished();
         FinishRevealCallback();
     }
 

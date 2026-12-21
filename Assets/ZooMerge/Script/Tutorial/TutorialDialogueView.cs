@@ -66,6 +66,7 @@ public class TutorialDialogueView : MonoBehaviour
     private Coroutine textPlayback;
 
     private bool hideInProgress;
+    private string currentDialogueId;
 
     private Vector2 originalTipUpSize;
     private Vector2 originalTipDownSize;
@@ -312,6 +313,7 @@ public class TutorialDialogueView : MonoBehaviour
         string followUpId = null)
     {
         StopCurrentShow();
+        currentDialogueId = dialogueId;
 
         showRoutine =
             StartCoroutine(
@@ -390,6 +392,8 @@ public class TutorialDialogueView : MonoBehaviour
                     data.displayDelay
                 );
         }
+
+        currentDialogueId = dialogueId;
 
         // Clear previous text before applying the new message.
         animatedText?.ClearAll();
@@ -791,8 +795,27 @@ public class TutorialDialogueView : MonoBehaviour
     // HIDE
     // ============================================================
 
+    public void HideIfPlaying(string dialogueId)
+    {
+        if (string.IsNullOrEmpty(dialogueId))
+            return;
+
+        // A dismissed popup must not leave its dialogue waiting to appear.
+        if (hasQueuedDialogue && queuedDialogueId == dialogueId)
+        {
+            hasQueuedDialogue = false;
+            queuedDatabase = null;
+            queuedDialogueId = null;
+            queuedDelay = 0f;
+        }
+
+        if (currentDialogueId == dialogueId)
+            Hide();
+    }
+
     public void Hide()
     {
+        currentDialogueId = null;
         if (dialogueRoot == null)
             return;
 
@@ -830,6 +853,7 @@ public class TutorialDialogueView : MonoBehaviour
 
     public void HideImmediate()
     {
+        currentDialogueId = null;
         FinishMenuPair(false);
         StopCurrentShow();
 

@@ -8,6 +8,7 @@ public static class CooldownRewardProgress
     private const string KEY_FEATURE_UNLOCKED =
         "CooldownReward_FeatureUnlocked";
 
+    // Saved as 0 = unseen, 1 = intro shown, 2 = reopen reminder shown.
     private const string KEY_FTUE_SHOWN =
         "CooldownReward_FtueShown";
 
@@ -46,11 +47,20 @@ public static class CooldownRewardProgress
             0
         ) == 1;
 
-    public static bool ShouldShowFtue =>
-        IsFeatureUnlocked &&
-        !ftueShownThisLaunch &&
-        (PlayerPrefs.GetInt(KEY_FTUE_SHOWN, 0) == 0 ||
-         PlayerPrefs.GetInt(KEY_FTUE_AWAITING_CLAIM, 0) == 1);
+    private static int FtueShowCount => PlayerPrefs.GetInt(KEY_FTUE_SHOWN, 0);
+
+    public static bool ShouldShowFtue
+    {
+        get
+        {
+            if (!IsFeatureUnlocked || ftueShownThisLaunch)
+                return false;
+
+            int shown = FtueShowCount;
+            return shown == 0 ||
+                   (shown == 1 && PlayerPrefs.GetInt(KEY_FTUE_AWAITING_CLAIM, 0) == 1);
+        }
+    }
 
     public static void UnlockFeature()
     {
@@ -77,11 +87,11 @@ public static class CooldownRewardProgress
 
     public static void MarkFtueShown()
     {
-        if (!IsFeatureUnlocked)
+        if (!ShouldShowFtue)
             return;
 
         ftueShownThisLaunch = true;
-        PlayerPrefs.SetInt(KEY_FTUE_SHOWN, 1);
+        PlayerPrefs.SetInt(KEY_FTUE_SHOWN, FtueShowCount + 1);
         PlayerPrefs.SetInt(KEY_FTUE_AWAITING_CLAIM, 1);
         PlayerPrefs.Save();
     }
@@ -101,7 +111,9 @@ public static class CooldownRewardProgress
         if (!IsFeatureUnlocked)
             return;
 
-        PlayerPrefs.SetInt(KEY_FTUE_SHOWN, 1);
+        if (FtueShowCount == 0)
+            PlayerPrefs.SetInt(KEY_FTUE_SHOWN, 1);
+
         PlayerPrefs.DeleteKey(KEY_FTUE_AWAITING_CLAIM);
     }
 
