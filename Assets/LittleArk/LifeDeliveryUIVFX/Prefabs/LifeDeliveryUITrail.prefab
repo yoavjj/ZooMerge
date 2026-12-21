@@ -1,0 +1,86 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1 &100100000
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 400100000}
+  - component: {fileID: 114100000}
+  m_Layer: 5
+  m_Name: LifeDeliveryUITrail
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!224 &400100000
+RectTransform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 100100000}
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+  m_AnchorMin: {x: 0.5, y: 0.5}
+  m_AnchorMax: {x: 0.5, y: 0.5}
+  m_AnchoredPosition: {x: 0, y: 0}
+  m_SizeDelta: {x: 650, y: 430}
+  m_Pivot: {x: 0.5, y: 0.5}
+--- !u!114 &114100000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 100100000}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 083fb92dc800518290f680e4bdb8d448, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  start: {x: 0, y: 0.85}
+  end: {x: 0, y: -0.85}
+  ribbons:
+  - name: Ringo - pink
+    color: {r: 1, g: 0.23, b: 0.64, a: 1}
+    startHandle: {x: -1.85, y: -0.23}
+    endHandle: {x: -1.25, y: 0.32}
+    width: 1
+    phase: 0.12
+  - name: Frankie - gold
+    color: {r: 1, g: 0.76, b: 0.18, a: 1}
+    startHandle: {x: 0.25, y: -0.6}
+    endHandle: {x: -0.25, y: 0.55}
+    width: 1
+    phase: 0
+  - name: Zonda - green
+    color: {r: 0.28, g: 1, b: 0.48, a: 1}
+    startHandle: {x: 1.85, y: -0.23}
+    endHandle: {x: 1.25, y: 0.32}
+    width: 1
+    phase: 0.24
+  samples: 72
+  coreWidth: 0.075
+  glowWidth: 0.29
+  intensity: 1
+  filament: 0.65
+  wave: 0.023
+  endpointTaper: 0.45
+  playOnEnable: 1
+  loop: 1
+  duration: 1.5
+  pulseSpeed: 1.1
+  unscaledTime: 1
+  effectOpacity: 1
+  customUIMaterial: {fileID: 0}
+  ribbonShader: {fileID: 4800000, guid: f3e3b548a9d15647bcd7e0554942062a, type: 3}
