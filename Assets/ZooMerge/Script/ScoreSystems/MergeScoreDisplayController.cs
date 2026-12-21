@@ -91,7 +91,7 @@ public class MergeScoreDisplayController : MonoBehaviour
         return RectTransformUtility.WorldToScreenPoint(uiCam, uiTargetPoint.position);
     }
 
-    private void ShowScoreAtPosition(Vector3 worldPos, int score, int level)
+    private void ShowScoreAtPosition(Vector3 worldPos, int score, int level, BallInfo merged)
     {
         if (sessionEnding) return;
         
@@ -147,6 +147,11 @@ public class MergeScoreDisplayController : MonoBehaviour
                     .HandleTutorialScorePopupReachedCenter;
         }
 
+        var mergeTracker = MergeSessionTracker.Instance;
+        var tryHoldAtCenter = merged != null && !TutorialController.IsActive && mergeTracker != null
+            ? mergeTracker.TakeFirstCoinScoreCue(merged)
+            : null;
+
         popup.Init(
             screenStart: mainCamera.WorldToScreenPoint(worldPos),
             centerScreen: centerScreen,
@@ -163,7 +168,8 @@ public class MergeScoreDisplayController : MonoBehaviour
             yMin: controlPointYMin,
             yMax: controlPointYMax,
             score: score,
-            enemy: enemyGO
+            enemy: enemyGO,
+            tryHoldAtCenter: tryHoldAtCenter
         );
     }
 

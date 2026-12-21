@@ -16,6 +16,15 @@ public class MergeSessionTracker : MonoBehaviour
     [SerializeField] private BallSet ballSet;
     [SerializeField] private GameObject counterPrefab;
     [SerializeField] private Transform counterContainer;
+    [SerializeField] private TutorialDialogueView firstCoinDialogue;
+
+    private const string FirstCoinDialogueKey = "SpeciesCoins_Ftue";
+    private const int FirstCoinDialogueSeen = 2;
+    private bool firstCoinEligible;
+    private bool replayFirstCoinDialogue;
+    private BallInfo pendingCoinMerge;
+    private MergeCounterItem pendingCoinCounter;
+    private uint scoreCueVersion;
 
     private readonly Dictionary<BallType, MergeCounterItem> counters =
         new();
@@ -44,6 +53,14 @@ public class MergeSessionTracker : MonoBehaviour
         TutorialController.TutorialStateChanged +=
             HandleTutorialStateChanged;
 
+        firstCoinEligible = firstCoinDialogue != null && PlayerPrefs.GetInt(FirstCoinDialogueKey, 0) != FirstCoinDialogueSeen;
+        if (firstCoinDialogue != null)
+        {
+            BallEventManager.OnReturnToMainMenu += CancelFirstCoinCue;
+            BallEventManager.OnGameOverAnimation += CancelFirstCoinCue;
+            BallEventManager.OnEnemySessionEnded += CancelFirstCoinCue;
+        }
+
         // Set the correct initial state.
         HandleTutorialStateChanged(
             TutorialController.IsActive
@@ -60,6 +77,12 @@ public class MergeSessionTracker : MonoBehaviour
 
         BallEventManager.OnBallMerged -=
             HandleBallMerged;
+
+        BallEventManager.OnReturnToMainMenu -= CancelFirstCoinCue;
+        BallEventManager.OnGameOverAnimation -= CancelFirstCoinCue;
+        BallEventManager.OnEnemySessionEnded -= CancelFirstCoinCue;
+        CancelFirstCoinCue();
+        replayFirstCoinDialogue = false;
     }
 
     private void HandleTutorialStateChanged(
@@ -71,7 +94,10 @@ public class MergeSessionTracker : MonoBehaviour
             HandleBallMerged;
 
         if (tutorialActive)
+        {
+            CancelFirstCoinCue();
             return;
+        }
 
         BallEventManager.OnBallMerged +=
             HandleBallMerged;
@@ -109,12 +135,75 @@ public class MergeSessionTracker : MonoBehaviour
                 counters[type] = counterItem;
         }
 
-        counters[type]?.Increment();
+        counters.TryGetValue(type, out var counter);
+        counter?.Increment();
 
         if (!savedCounters.ContainsKey(type))
             savedCounters[type] = 0;
 
         savedCounters[type]++;
+        if (counter != null && (firstCoinEligible || replayFirstCoinDialogue) &&
+            firstCoinDialogue != null && !firstCoinDialogue.IsPlayingFocusedDialogue)
+        {
+            pendingCoinMerge = merged;
+            pendingCoinCounter = counter;
+        }
+    }
+
+    internal bool ArmFirstCoinDialogueReplay()
+    {
+        if (!isActiveAndEnabled || firstCoinDialogue == null || firstCoinDialogue.IsPlayingFocusedDialogue)
+            return false;
+
+        InvalidateFirstCoinCue();
+        replayFirstCoinDialogue = true;
+        return true;
+    }
+
+    internal System.Func<bool> TakeFirstCoinScoreCue(BallInfo merged)
+    {
+        if (pendingCoinCounter == null || pendingCoinMerge != merged)
+            return null;
+
+        MergeCounterItem counter = pendingCoinCounter;
+        pendingCoinMerge = null;
+        pendingCoinCounter = null;
+        uint version = scoreCueVersion;
+        return () => version == scoreCueVersion && TryShowFirstCoinDialogue(counter);
+    }
+
+    private bool TryShowFirstCoinDialogue(MergeCounterItem counter)
+    {
+        if (!isActiveAndEnabled || (!firstCoinEligible && !replayFirstCoinDialogue) ||
+            counter == null || !counter.isActiveAndEnabled || counter.GetIcon() == null ||
+            BallEventManager.IsGameOver || BallEventManager.MergesBlocked ||
+            firstCoinDialogue == null || !firstCoinDialogue.TryPlayFocusedDialogue())
+            return false;
+
+        InvalidateFirstCoinCue();
+        if (!replayFirstCoinDialogue)
+        {
+            firstCoinEligible = false;
+            PlayerPrefs.SetInt(FirstCoinDialogueKey, FirstCoinDialogueSeen);
+            PlayerPrefs.Save();
+        }
+
+        replayFirstCoinDialogue = false;
+        return true;
+    }
+
+    private void InvalidateFirstCoinCue()
+    {
+        scoreCueVersion++;
+        pendingCoinMerge = null;
+        pendingCoinCounter = null;
+    }
+
+    private void CancelFirstCoinCue()
+    {
+        InvalidateFirstCoinCue();
+        if (firstCoinDialogue != null)
+            firstCoinDialogue.CancelFocusedDialogue();
     }
 
     public List<MergeCounterSnapshot> SaveCounterState()
@@ -214,6 +303,7 @@ public class MergeSessionTracker : MonoBehaviour
 
     public void ResetCounters(bool keepUI)
     {
+        CancelFirstCoinCue();
         if (!keepUI)
         {
             foreach (MergeCounterItem item in counters.Values)

@@ -52,6 +52,151 @@ public class TutorialDialogueView : MonoBehaviour
     [SerializeField, Min(0f)] private float fastFinalHold = 0.35f;
     [SerializeField, Min(1f)] private float fastOutMultiplier = 1.8f;
 
+    [System.Serializable]
+    private sealed class FocusedDialogue
+    {
+        public TutorialDialogueData database;
+        public string dialogueId;
+        public TutorialFingerHint hint;
+        public RectTransform target;
+        public Canvas sourceCanvas;
+        public GameObject glow;
+        [Min(0f)] public float fingerWidth = 450f;
+        [Min(0f)] public float fingerHeight = 450f;
+        [Tooltip("Reference target size for the pointing wave, independent of the highlighted panel width.")]
+        public Vector2 fingerWaveFootprint = new(185.17f, 106.69f);
+    }
+
+    [Header("Optional Focused Dialogue")]
+    [SerializeField] private FocusedDialogue focusedDialogue = new();
+
+    public bool IsPlayingFocusedDialogue { get; private set; }
+    private float previousFocusedTimeScale;
+    private Coroutine focusedDialogueWatchdog;
+
+    internal bool TryPlayFocusedDialogue()
+    {
+        var focus = focusedDialogue;
+        if (!CanPlayExclusive || Time.timeScale <= 0f || focus == null || focus.database == null ||
+            focus.hint == null || focus.target == null || !focus.target.gameObject.activeInHierarchy)
+            return false;
+
+        var entry = focus.database.Get(focus.dialogueId);
+        if (entry == null || entry.useDisplayDelay || !entry.autoHide)
+            return false;
+
+        LayoutRebuilder.ForceRebuildLayoutImmediate(focus.target);
+        if (!focus.hint.TryShowFocus(focus.target, focus.sourceCanvas))
+            return false;
+
+        if (!TryPlayDuringPause(focus.database, focus.dialogueId, allowTwoTapExit: true))
+        {
+            focus.hint.HideFocus();
+            return false;
+        }
+
+        if (focus.glow != null)
+            focus.glow.SetActive(true);
+        focus.hint.TryPointAtFocus(focus.target, focus.sourceCanvas, focus.fingerWidth, focus.fingerHeight, focus.fingerWaveFootprint);
+
+        previousFocusedTimeScale = Time.timeScale;
+        BallEventManager.PushPauseBlock();
+        Time.timeScale = 0f;
+        IsPlayingFocusedDialogue = true;
+
+        focusedDialogueWatchdog = StartCoroutine(FocusedDialogueTimeout(entry.autoHideDelay + 3f));
+        return true;
+    }
+
+    private IEnumerator FocusedDialogueTimeout(float timeout)
+    {
+        // Normal cleanup comes from the existing Out animation event.
+        yield return new WaitForSecondsRealtime(timeout);
+        focusedDialogueWatchdog = null;
+        CancelFocusedDialogue();
+    }
+
+    internal void CancelFocusedDialogue()
+    {
+        if (!IsPlayingFocusedDialogue)
+            return;
+
+        HideImmediate();
+    }
+
+    private void FinishFocusedDialogue()
+    {
+        if (!IsPlayingFocusedDialogue)
+            return;
+
+        IsPlayingFocusedDialogue = false;
+        if (focusedDialogueWatchdog != null)
+        {
+            StopCoroutine(focusedDialogueWatchdog);
+            focusedDialogueWatchdog = null;
+        }
+
+        if (focusedDialogue.hint != null)
+            focusedDialogue.hint.HideFocus();
+        if (focusedDialogue.glow != null)
+            focusedDialogue.glow.SetActive(false);
+        EndPlayDuringPause();
+        BallEventManager.PopPauseBlock();
+        if (Time.timeScale == 0f)
+            Time.timeScale = previousFocusedTimeScale;
+    }
+
+    private bool playingDuringPause;
+    private AnimatorUpdateMode previousDialogueUpdateMode;
+    private bool pausedDialogueInputEnabled;
+    private bool pausedDialogueTwoTapExit;
+
+    public bool CanPlayExclusive => isActiveAndEnabled && !IsVisible && !hideInProgress &&
+        showRoutine == null && !hasQueuedDialogue && !menuInputLocked && !playingDuringPause;
+
+    public bool TryPlayDuringPause(TutorialDialogueData database, string dialogueId, bool allowTwoTapExit = false)
+    {
+        var entry = database != null ? database.Get(dialogueId) : null;
+        if (!CanPlayExclusive || entry == null || entry.useDisplayDelay || dialogueRoot == null || dialogueText == null)
+            return false;
+
+        playingDuringPause = true;
+        if (dialogueAnimator != null)
+        {
+            previousDialogueUpdateMode = dialogueAnimator.updateMode;
+            dialogueAnimator.updateMode = AnimatorUpdateMode.UnscaledTime;
+        }
+
+        pausedDialogueTwoTapExit = allowTwoTapExit;
+        pausedDialogueInputEnabled = !allowTwoTapExit && menuInput != null && menuInput.enabled;
+        if (allowTwoTapExit)
+            LockMenuInput();
+        if (pausedDialogueInputEnabled)
+            menuInput.enabled = false;
+
+        StartDialogue(database, dialogueId, 0f);
+        if (IsVisible)
+            return true;
+
+        EndPlayDuringPause();
+        return false;
+    }
+
+    public void EndPlayDuringPause()
+    {
+        if (!playingDuringPause)
+            return;
+
+        playingDuringPause = false;
+        pausedDialogueTwoTapExit = false;
+        if (IsVisible)
+            HideImmediate();
+        if (dialogueAnimator != null)
+            dialogueAnimator.updateMode = previousDialogueUpdateMode;
+        if (pausedDialogueInputEnabled && menuInput != null)
+            menuInput.enabled = true;
+    }
+
     private InputAction menuClick;
     private ButtonControl pressedButton;
     private bool menuInputLocked;
@@ -136,7 +281,7 @@ public class TutorialDialogueView : MonoBehaviour
     {
         // If the previous dialogue is still
         // playing its Out animation, wait.
-        if (hideInProgress)
+        if (hideInProgress || playingDuringPause)
         {
             queuedDatabase =
                 database;
@@ -303,6 +448,8 @@ public class TutorialDialogueView : MonoBehaviour
 
     private void OnDisable()
     {
+        FinishFocusedDialogue();
+        EndPlayDuringPause();
         FinishMenuPair(false);
     }
 
@@ -679,7 +826,13 @@ public class TutorialDialogueView : MonoBehaviour
         {
             if (data.autoHideDelay > 0f)
             {
-                if (keepOpen && menuInputLocked)
+                if (pausedDialogueTwoTapExit && menuInputLocked)
+                {
+                    float deadline = Time.unscaledTime + data.autoHideDelay;
+                    while (!fastExit && Time.unscaledTime < deadline)
+                        yield return null;
+                }
+                else if (keepOpen && menuInputLocked)
                 {
                     float holdStarted = Time.unscaledTime;
                     while (Time.unscaledTime - holdStarted < (fastExit
@@ -872,12 +1025,10 @@ public class TutorialDialogueView : MonoBehaviour
         queuedDelay =
             0f;
 
-        if (dialogueRoot == null)
-            return;
+        if (dialogueRoot != null)
+            dialogueRoot.gameObject.SetActive(false);
 
-        dialogueRoot.gameObject.SetActive(
-            false
-        );
+        FinishFocusedDialogue();
     }
 
     // ============================================================
@@ -901,6 +1052,7 @@ public class TutorialDialogueView : MonoBehaviour
             false
         );
 
+        FinishFocusedDialogue();
         FinishMenuPair(true);
 
         // If another dialogue requested playback

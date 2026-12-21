@@ -115,7 +115,7 @@ public class MergeCore
 
                 BallEventManager.RaiseBallMerged(merged);
                 TryHapticOnMerge();
-                BallEventManager.RaiseMergeScore(spawnPos, score, level: currentLevel);
+                BallEventManager.RaiseMergeScore(spawnPos, score, level: currentLevel, merged: merged);
                 ParticleEvents.Request("merge", spawnPos);
             }
         }

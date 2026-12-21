@@ -69,18 +69,20 @@ public static class BallEventManager
     /// Triggered to show merge score popup
     /// and update score.
     /// </summary>
-    public static event Action<Vector3, int, int>
+    public static event Action<Vector3, int, int, BallInfo>
         OnMergeScore;
 
     public static void RaiseMergeScore(
         Vector3 position,
         int score,
-        int level)
+        int level,
+        BallInfo merged = null)
     {
         OnMergeScore?.Invoke(
             position,
             score,
-            level
+            level,
+            merged
         );
     }
 

@@ -88,7 +88,8 @@ public class ScorePopupInstance : MonoBehaviour
         float yMin,
         float yMax,
         int score,
-        GameObject enemy
+        GameObject enemy,
+        Func<bool> tryHoldAtCenter = null
     )
     {
         particleStopTriggered = false;
@@ -119,6 +120,7 @@ public class ScorePopupInstance : MonoBehaviour
                 toCenterCurve,
                 centerHoldTime,
                 onCenterReached,
+                tryHoldAtCenter,
                 toTargetDuration,
                 toTargetCurve,
                 xRange,
@@ -135,6 +137,7 @@ public class ScorePopupInstance : MonoBehaviour
         AnimationCurve toCenterCurve,
         float centerHoldTime,
         System.Action onCenterReached,
+        Func<bool> tryHoldAtCenter,
         float toTargetDuration,
         AnimationCurve toTargetCurve,
         float xRange,
@@ -176,10 +179,16 @@ public class ScorePopupInstance : MonoBehaviour
 
         onCenterReached?.Invoke();
 
-        // --------------------
-        // Center hold: float only (smooth ramp in)
-        // --------------------
-        if (centerHoldTime > 0f)
+        bool heldForFtue = tryHoldAtCenter != null && tryHoldAtCenter();
+        if (heldForFtue)
+        {
+            SetPopupScreenPosition(centerScreen);
+            while (Time.timeScale <= 0f)
+                yield return null;
+        }
+
+        // The FTUE hold replaces the ordinary center float for this one score.
+        if (!heldForFtue && centerHoldTime > 0f)
         {
             Vector3 baseCenterPos = transform.position;
 

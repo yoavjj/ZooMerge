@@ -33,6 +33,14 @@ public class DebugPopup : MonoBehaviour
         popupManager.ShowCollectDoveHint();
     }
 
+    public void Debug_ReplaySpeciesCoinsFtue()
+    {
+        var tracker = MergeSessionTracker.Instance;
+        if (tracker == null || !tracker.ArmFirstCoinDialogueReplay())
+            return;
+        Debug.Log("[DebugPopup] Species Coins FTUE armed for the next merge that adds a Species Coin.");
+    }
+
     private void RefreshReplayLabel()
     {
         if (replayLabel != null)

@@ -101,6 +101,7 @@ public class TutorialFingerHint : MonoBehaviour
 
     private bool isShowing;
     private bool isPointing;
+    private bool pointingAtFocus;
     private Image pointingTarget;
     private bool pointingDismissRequested;
     private bool previousRaycastTarget;
@@ -136,6 +137,7 @@ public class TutorialFingerHint : MonoBehaviour
 
     private void OnDisable()
     {
+        HideFocus();
         StopPointing();
         UnsubscribeFromInput();
     }
@@ -225,17 +227,36 @@ public class TutorialFingerHint : MonoBehaviour
         if (targetCanvas == null)
             return;
 
-        Canvas sourceCanvas = targetCanvas.rootCanvas;
-        Canvas hintCanvas = canvas.rootCanvas;
-        Camera sourceCamera = sourceCanvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : sourceCanvas.worldCamera;
-        Camera hintCamera = hintCanvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : hintCanvas.worldCamera;
-        if ((sourceCanvas.renderMode == RenderMode.ScreenSpaceCamera && sourceCamera == null) ||
-            (hintCanvas.renderMode == RenderMode.ScreenSpaceCamera && hintCamera == null))
+        if (!TryGetPointingCameras(targetCanvas, out Camera sourceCamera, out Camera hintCamera))
             return;
 
+        HideFocus();
         HideImmediate();
+        Vector3 tipOffset = BeginPointing(claimWidth, claimHeight);
+        pointingTarget = target;
+        CoinCooldownWidget.ClaimAccepted += HandleClaimAccepted;
+        movementRoutine = StartCoroutine(PointRoutine(target.rectTransform, spotlightAccent, sourceCamera, hintCamera,
+            tipOffset, Mathf.Max(0.1f, pointDuration), default));
+    }
+
+    internal bool TryPointAtFocus(RectTransform target, Canvas source, float width, float height, Vector2 waveFootprint)
+    {
+        if (!standaloneFocus || !isActiveAndEnabled || isPointing || isShowing || target == null ||
+            !target.gameObject.activeInHierarchy || movementRoot == null || fingerRoot == null || fingerImage == null ||
+            !TryGetPointingCameras(source, out Camera sourceCamera, out Camera hintCamera))
+            return false;
+
+        pointingAtFocus = true;
+        Vector3 tipOffset = BeginPointing(width, height);
+        movementRoutine = StartCoroutine(PointRoutine(target, null, sourceCamera, hintCamera, tipOffset,
+            float.PositiveInfinity, waveFootprint));
+        return true;
+    }
+
+    private Vector3 BeginPointing(float width, float height)
+    {
         ApplyFingerArt(defaultFingerIndex);
-        ApplyImageLayout(claimWidth, claimHeight, authoredImageY);
+        ApplyImageLayout(width, height, authoredImageY);
 
         fingerRoot.localScale = baseScale;
         Vector3 tipOffset = GetFingertipOffset();
@@ -243,11 +264,50 @@ public class TutorialFingerHint : MonoBehaviour
         previousRaycastTarget = fingerImage.raycastTarget;
         fingerImage.raycastTarget = false;
         isPointing = true;
-        pointingTarget = target;
         pointingDismissRequested = false;
-        CoinCooldownWidget.ClaimAccepted += HandleClaimAccepted;
         fingerRoot.gameObject.SetActive(true);
-        movementRoutine = StartCoroutine(PointRoutine(target.rectTransform, spotlightAccent, sourceCamera, hintCamera, tipOffset, Mathf.Max(0.1f, pointDuration)));
+        return tipOffset;
+    }
+
+    private bool TryGetPointingCameras(Canvas source, out Camera sourceCamera, out Camera hintCamera)
+    {
+        sourceCamera = null;
+        hintCamera = null;
+        if (source == null || canvas == null)
+            return false;
+
+        Canvas sourceCanvas = source.rootCanvas;
+        Canvas hintCanvas = canvas.rootCanvas;
+        sourceCamera = sourceCanvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : sourceCanvas.worldCamera;
+        hintCamera = hintCanvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : hintCanvas.worldCamera;
+        return (sourceCanvas.renderMode != RenderMode.ScreenSpaceCamera || sourceCamera != null) &&
+               (hintCanvas.renderMode != RenderMode.ScreenSpaceCamera || hintCamera != null);
+    }
+
+    private bool standaloneFocus;
+
+    public bool TryShowFocus(RectTransform target, Canvas source)
+    {
+        if (!isActiveAndEnabled || (isPointing && !pointingAtFocus) || isShowing || target == null ||
+            !target.gameObject.activeInHierarchy ||
+            !TryGetPointingCameras(source, out Camera sourceCamera, out Camera hintCamera))
+            return false;
+
+        UpdateSpotlight(target, target.rect, null, sourceCamera, hintCamera, 1f);
+        standaloneFocus = spotlightHasBounds;
+        return standaloneFocus;
+    }
+
+    public void HideFocus()
+    {
+        if (pointingAtFocus)
+            StopPointing();
+
+        if (!standaloneFocus)
+            return;
+
+        standaloneFocus = false;
+        DisableSpotlight();
     }
 
     public void StopPointing()
@@ -302,8 +362,9 @@ public class TutorialFingerHint : MonoBehaviour
         return fingerRoot.InverseTransformPoint(tip);
     }
 
-    private IEnumerator PointRoutine(RectTransform target, RectTransform spotlightAccent, Camera sourceCamera, Camera hintCamera, Vector3 tipOffset, float duration)
+    private IEnumerator PointRoutine(RectTransform target, RectTransform spotlightAccent, Camera sourceCamera, Camera hintCamera, Vector3 tipOffset, float duration, Vector2 waveFootprint)
     {
+        bool drivesSpotlight = !pointingAtFocus;
         float start = Time.unscaledTime;
         while (!pointingDismissRequested && target != null && target.gameObject.activeInHierarchy)
         {
@@ -315,9 +376,10 @@ public class TutorialFingerHint : MonoBehaviour
             Rect rect = target.rect;
             float phase = Mathf.PingPong(elapsed * 2f / Mathf.Max(0.1f, oneWayDuration), 1f);
             float reach = movementCurve != null ? movementCurve.Evaluate(phase) : phase;
+            Vector2 reachSize = waveFootprint == Vector2.zero ? rect.size : waveFootprint;
             Vector3 targetPoint = target.TransformPoint(new Vector3(
-                rect.xMin + rect.width * Mathf.Lerp(-0.16f, 0.18f, reach),
-                rect.yMin + rect.height * Mathf.Lerp(0.02f, 0.36f, reach), 0f));
+                rect.xMin + reachSize.x * Mathf.Lerp(-0.16f, 0.18f, reach),
+                rect.yMin + reachSize.y * Mathf.Lerp(0.02f, 0.36f, reach), 0f));
             Vector2 screenPoint = RectTransformUtility.WorldToScreenPoint(sourceCamera, targetPoint);
 
             if (RectTransformUtility.ScreenPointToLocalPointInRectangle(movementRoot, screenPoint, hintCamera, out Vector2 position))
@@ -325,7 +387,8 @@ public class TutorialFingerHint : MonoBehaviour
                 float t = scaleInDuration > 0f ? Mathf.Clamp01(elapsed / scaleInDuration) : 1f;
                 float visibility = t < 1f && scaleCurve != null ? scaleCurve.Evaluate(t) : t;
                 fingerRoot.localScale = baseScale * visibility;
-                UpdateSpotlight(target, rect, spotlightAccent, sourceCamera, hintCamera, visibility);
+                if (drivesSpotlight || standaloneFocus)
+                    UpdateSpotlight(target, rect, spotlightAccent, sourceCamera, hintCamera, drivesSpotlight ? visibility : 1f);
                 Vector3 tipInParent = movementRoot.InverseTransformVector(fingerRoot.TransformVector(tipOffset));
                 position += claimOffset;
                 fingerRoot.localPosition = new Vector3(position.x - tipInParent.x, position.y - tipInParent.y, baseLocalPosition.z);
@@ -333,7 +396,7 @@ public class TutorialFingerHint : MonoBehaviour
             else
             {
                 fingerRoot.localScale = Vector3.zero;
-                if (spotlightHasBounds)
+                if (drivesSpotlight && spotlightHasBounds)
                     spotlightRenderer.SetAlpha(0f);
             }
 
@@ -341,7 +404,7 @@ public class TutorialFingerHint : MonoBehaviour
         }
 
         // An accepted claim can hide its button before the next frame. Still play the exit.
-        if (pointingDismissRequested || (target != null && target.gameObject.activeInHierarchy))
+        if (drivesSpotlight && (pointingDismissRequested || (target != null && target.gameObject.activeInHierarchy)))
             yield return HideRoutine();
         else
         {
@@ -449,10 +512,15 @@ public class TutorialFingerHint : MonoBehaviour
             return;
 
         isPointing = false;
-        CoinCooldownWidget.ClaimAccepted -= HandleClaimAccepted;
+        if (!pointingAtFocus)
+        {
+            CoinCooldownWidget.ClaimAccepted -= HandleClaimAccepted;
+            DisableSpotlight();
+        }
+
+        pointingAtFocus = false;
         pointingTarget = null;
         pointingDismissRequested = false;
-        DisableSpotlight();
         fingerImage.raycastTarget = previousRaycastTarget;
     }
 
