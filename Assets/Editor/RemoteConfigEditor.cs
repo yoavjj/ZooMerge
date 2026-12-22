@@ -166,11 +166,30 @@ public class RemoteConfigEditor : EditorWindow
         if (level.completionReward == null)
             level.completionReward = new LevelCompletionReward();
 
-        level.completionReward.rewardType =
+        const LevelRewardType activeRewardTypes =
+            LevelRewardType.Heart |
+            LevelRewardType.SpaceshipSkin |
+            LevelRewardType.CoinCooldownFeature |
+            LevelRewardType.BallUnlockFeature;
+
+        LevelRewardType storedReward = level.completionReward.rewardType;
+        EditorGUI.BeginChangeCheck();
+        LevelRewardType selectedReward =
             (LevelRewardType)EditorGUILayout.EnumFlagsField(
-                level.completionReward.rewardType,
+                GUIContent.none,
+                storedReward & activeRewardTypes,
+                false,
                 GUILayout.Width(180)
             );
+
+        // Preserve hidden legacy flags in old JSON without allowing new selections,
+        // including when the user selects Everything.
+        if (EditorGUI.EndChangeCheck())
+        {
+            level.completionReward.rewardType =
+                (storedReward & ~activeRewardTypes) |
+                (selectedReward & activeRewardTypes);
+        }
 
         bool deleteLevel =
             GUILayout.Button(
@@ -305,15 +324,6 @@ public class RemoteConfigEditor : EditorWindow
                     reward.amount
                 )
             );
-        }
-
-        if ((reward.rewardType & LevelRewardType.BallUnlockType) != 0)
-        {
-            reward.ballType =
-                (BallType)EditorGUILayout.EnumPopup(
-                    "Ball Type",
-                    reward.ballType
-                );
         }
 
         if ((reward.rewardType & LevelRewardType.SpaceshipSkin) != 0)

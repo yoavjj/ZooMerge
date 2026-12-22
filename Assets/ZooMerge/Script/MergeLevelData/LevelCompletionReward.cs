@@ -9,6 +9,7 @@ public enum LevelRewardType
 {
     None = 0,
     Heart = 1 << 0,
+    [Obsolete("Legacy reward flag retained for existing level JSON. Use BallUnlockFeature instead.")]
     BallUnlockType = 1 << 1,
     SpaceshipSkin = 1 << 2,
     CoinCooldownFeature = 1 << 3,

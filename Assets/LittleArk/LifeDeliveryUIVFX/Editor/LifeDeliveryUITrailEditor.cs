@@ -4,7 +4,7 @@ using UnityEngine;
 namespace LittleArk.UIVFX
 {
     [CustomEditor(typeof(LifeDeliveryUITrail))]
-    public sealed class LifeDeliveryUITrailEditor : Editor
+    public sealed class LifeDeliveryUITrailEditor : UnityEditor.Editor
     {
         private bool preview;
         private double startTime;
