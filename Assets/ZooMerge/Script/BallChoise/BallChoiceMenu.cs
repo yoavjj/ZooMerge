@@ -8,6 +8,54 @@ public class BallChoiceMenu : SfxBehaviourTirgger
 {
     public event Action<BallType> UnlockPopupRequested;
     private BallUnlockManager subscribedUnlockManager;
+    private TutorialFingerHint activeFtueHint;
+    private RectTransform activeFtueTarget;
+
+    internal bool IsBallUnlockFocusActive =>
+        activeFtueHint != null && activeFtueHint.IsRequiredFocusFor(activeFtueTarget);
+
+    internal bool TryBeginBallUnlockFtue(RectTransform allowedTarget = null)
+    {
+        if (!BallUnlockFeatureProgress.ShouldShowFtue ||
+            BallUnlockManager.Instance == null ||
+            BallUnlockManager.Instance.IsUnlocked(BallType.Cat) ||
+            !itemsByType.TryGetValue(BallType.Cat, out BallChoiceItemUI cat) || cat == null)
+            return false;
+
+        if (!cat.TryGetFocusTarget(out RectTransform target, out Canvas source))
+            return false;
+
+        var hint = PopupManager.Instance?.SharedTutorialFingerHint;
+        if (hint == null || !hint.TryShowRequiredFocus(target, source, cat.FeatureBounceDuration, cat.RequiredFocusVisual, allowedTarget))
+            return false;
+
+        activeFtueHint = hint;
+        activeFtueTarget = target;
+        cat.PlayBallUnlockFeatureReveal();
+        return true;
+    }
+
+    internal void SuspendBallUnlockFocusForModal(GameObject modal)
+    {
+        if (IsBallUnlockFocusActive)
+            activeFtueHint.SuspendRequiredFocusForModal(modal);
+    }
+
+    internal void CompleteBallUnlockFtue()
+    {
+        // Only a successfully opened popup consumes the one-time introduction.
+        PlayBallUnlockFeatureReveal();
+        BallUnlockFeatureProgress.MarkFtueShown();
+        CancelBallUnlockFtue();
+    }
+
+    internal void CancelBallUnlockFtue()
+    {
+        if (activeFtueHint != null)
+            activeFtueHint.HideRequiredFocus(activeFtueTarget);
+        activeFtueHint = null;
+        activeFtueTarget = null;
+    }
 
     [Header("Data")]
     [SerializeField] private BallSet ballSet;
@@ -43,6 +91,7 @@ public class BallChoiceMenu : SfxBehaviourTirgger
 
     private void OnDisable()
     {
+        CancelBallUnlockFtue();
         UnsubscribeFromSelectionManager();
         UnsubscribeFromUnlockManager();
 
@@ -270,7 +319,8 @@ public class BallChoiceMenu : SfxBehaviourTirgger
 
     private void HandleItemClicked(BallChoiceItemUI item)
     {
-        if (item == null)
+        if (item == null || (IsBallUnlockFocusActive &&
+            (item.Type != BallType.Cat || !activeFtueHint.IsRequiredFocusReady || item.IsFeatureBouncePlaying)))
             return;
 
         BallSelectionManager selectionManager = SelectionManager;
@@ -421,6 +471,7 @@ public class BallChoiceMenu : SfxBehaviourTirgger
 
     private void Clear()
     {
+        CancelBallUnlockFtue();
         foreach (BallChoiceItemUI item in itemsByType.Values)
         {
             if (item == null)

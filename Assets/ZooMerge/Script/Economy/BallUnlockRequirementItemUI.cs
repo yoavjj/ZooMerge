@@ -10,10 +10,15 @@ public class BallUnlockRequirementItemUI : MonoBehaviour
     [SerializeField] private Image iconImage;
     [SerializeField] private TextMeshProUGUI requirementText;
     [SerializeField] private Slider progressSlider;
+    [SerializeField] private Image progressFillImage;
 
     [Header("Progress Animation")]
     [SerializeField, Min(0f)]
     private float fillDuration = 0.5f;
+
+    [Tooltip("Non-zero progress starts at this visible width. At or below it, show the actual count and fill immediately without animation.")]
+    [SerializeField, Range(0f, 1f)]
+    private float minimumVisualFill;
 
     [SerializeField]
     private AnimationCurve fillCurve =
@@ -49,6 +54,7 @@ public class BallUnlockRequirementItemUI : MonoBehaviour
     private Material originalMaterial;
 
     private int cachedVisibleCurrent;
+    private int displayedCurrent;
     private int cachedRequiredAmount;
     private float cachedTargetProgress;
     private bool cachedRequirementComplete;
@@ -133,15 +139,23 @@ public class BallUnlockRequirementItemUI : MonoBehaviour
             progressSlider.maxValue = 1f;
             progressSlider.wholeNumbers = false;
             progressSlider.interactable = false;
-
-            // Wait for the popup animation event.
-            progressSlider.SetValueWithoutNotify(0f);
         }
 
-        if (requirementText != null)
+        float minimum = EffectiveMinimumFill;
+        if (cachedTargetProgress <= minimum || fillDuration <= 0f)
         {
-            requirementText.text =
-                $"0/{cachedRequiredAmount}";
+            // Small amounts never animate, including their count.
+            ApplyTargetFill();
+            UpdateProgressText(cachedVisibleCurrent);
+        }
+        else
+        {
+            // Start at the minimum width before the popup's fill event.
+            if (progressSlider != null)
+                progressSlider.SetValueWithoutNotify(minimum);
+
+            SetFillOpacity(minimum > 0f ? 1f : 0f);
+            UpdateProgressText(Mathf.FloorToInt(minimum * cachedRequiredAmount));
         }
 
         EnsureMaterialInstance();
@@ -152,6 +166,14 @@ public class BallUnlockRequirementItemUI : MonoBehaviour
     {
         if (!Application.isPlaying)
             return;
+
+        if (fillDuration <= 0f ||
+            cachedTargetProgress <= EffectiveMinimumFill ||
+            (progressSlider != null && progressSlider.value >= GetVisualProgress(cachedTargetProgress)))
+        {
+            SetProgressImmediate();
+            return;
+        }
 
         if (fillRoutine != null)
             StopCoroutine(fillRoutine);
@@ -169,12 +191,7 @@ public class BallUnlockRequirementItemUI : MonoBehaviour
             fillRoutine = null;
         }
 
-        if (progressSlider != null)
-        {
-            progressSlider.SetValueWithoutNotify(
-                cachedTargetProgress
-            );
-        }
+        ApplyTargetFill();
 
         UpdateProgressText(cachedVisibleCurrent);
 
@@ -184,32 +201,21 @@ public class BallUnlockRequirementItemUI : MonoBehaviour
 
     private IEnumerator AnimateProgressRoutine()
     {
+        float targetVisualProgress = GetVisualProgress(cachedTargetProgress);
         float startProgress = progressSlider != null
             ? progressSlider.value
             : 0f;
 
-        int startCount = 0;
+        startProgress = Mathf.Max(startProgress, EffectiveMinimumFill);
+
+        int startCount = displayedCurrent;
         bool doneTriggeredDuringFill = false;
-
-        if (fillDuration <= 0f)
-        {
-            if (progressSlider != null)
-            {
-                progressSlider.SetValueWithoutNotify(
-                    cachedTargetProgress
-                );
-            }
-
-            UpdateProgressText(cachedVisibleCurrent);
-
-            if (cachedRequirementComplete)
-                PlayDone();
-
-            fillRoutine = null;
-            yield break;
-        }
-
         float elapsed = 0f;
+
+        if (progressSlider != null)
+            progressSlider.SetValueWithoutNotify(startProgress);
+
+        SetFillOpacity(cachedTargetProgress > 0f ? 1f : 0f);
 
         while (elapsed < fillDuration)
         {
@@ -226,8 +232,8 @@ public class BallUnlockRequirementItemUI : MonoBehaviour
             {
                 float sliderValue = Mathf.Lerp(
                     startProgress,
-                    cachedTargetProgress,
-                    curvedTime
+                    targetVisualProgress,
+                    Mathf.Clamp01(curvedTime)
                 );
 
                 progressSlider.SetValueWithoutNotify(
@@ -256,12 +262,7 @@ public class BallUnlockRequirementItemUI : MonoBehaviour
             yield return null;
         }
 
-        if (progressSlider != null)
-        {
-            progressSlider.SetValueWithoutNotify(
-                cachedTargetProgress
-            );
-        }
+        ApplyTargetFill();
 
         UpdateProgressText(cachedVisibleCurrent);
 
@@ -275,19 +276,38 @@ public class BallUnlockRequirementItemUI : MonoBehaviour
         fillRoutine = null;
     }
 
+    private float EffectiveMinimumFill => progressFillImage != null
+        ? Mathf.Clamp01(minimumVisualFill)
+        : 0f;
+
+    private float GetVisualProgress(float progress)
+    {
+        if (progress <= 0f)
+            return 0f;
+
+        return Mathf.Max(progress, EffectiveMinimumFill);
+    }
+
+    private void SetFillOpacity(float opacity)
+    {
+        if (progressFillImage != null)
+            progressFillImage.canvasRenderer.SetAlpha(opacity);
+    }
+
+    private void ApplyTargetFill()
+    {
+        if (progressSlider != null)
+            progressSlider.SetValueWithoutNotify(GetVisualProgress(cachedTargetProgress));
+
+        SetFillOpacity(cachedTargetProgress > 0f ? 1f : 0f);
+    }
+
     private void UpdateProgressText(int currentValue)
     {
-        if (requirementText == null)
-            return;
+        displayedCurrent = Mathf.Clamp(currentValue, 0, cachedVisibleCurrent);
 
-        currentValue = Mathf.Clamp(
-            currentValue,
-            0,
-            cachedVisibleCurrent
-        );
-
-        requirementText.text =
-            $"{currentValue}/{cachedRequiredAmount}";
+        if (requirementText != null)
+            requirementText.text = $"{displayedCurrent}/{cachedRequiredAmount}";
     }
 
     public void PlayDone()

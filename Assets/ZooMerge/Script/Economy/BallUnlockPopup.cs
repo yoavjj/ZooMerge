@@ -97,6 +97,9 @@ public class BallUnlockPopup : SfxBehaviourTirgger
     [SerializeField, Range(1, 5)]
     private int layoutWarmupFrames = 2;
 
+    [SerializeField] private RectTransform dimBackground;
+    private float contentYOffset;
+
     private Coroutine openRoutine;
     private bool isOpening;
     private bool isCompletingPurchase;
@@ -106,6 +109,10 @@ public class BallUnlockPopup : SfxBehaviourTirgger
 
     private BallChoiceItemUI spawnedAnimalCard;
     private BallType targetType;
+    private float inputReadyAt;
+
+    internal bool CanOpen(BallType type) =>
+        unlockCatalog != null && unlockCatalog.GetDefinition(type) != null;
 
     public BallType TargetType => targetType;
     private bool wasReadyToUnlock;
@@ -449,6 +456,22 @@ public class BallUnlockPopup : SfxBehaviourTirgger
         }
     }
 
+    // Move the animated popup as a unit, without moving its full-screen overlays.
+    internal void SetContentYOffset(float offset)
+    {
+        if (!(transform is RectTransform popupRect) || dimBackground == null)
+            return;
+
+        Vector2 delta = Vector2.up * (offset - contentYOffset);
+        popupRect.anchoredPosition += delta;
+        dimBackground.anchoredPosition -= delta;
+
+        if (iapLoadingGroup != null && iapLoadingGroup.transform is RectTransform loadingRect)
+            loadingRect.anchoredPosition -= delta;
+
+        contentYOffset = offset;
+    }
+
     public void Open(BallType type)
     {
         if (openRoutine != null)
@@ -465,6 +488,7 @@ public class BallUnlockPopup : SfxBehaviourTirgger
     private IEnumerator OpenRoutine(BallType type)
     {
         isOpening = true;
+        inputReadyAt = float.PositiveInfinity;
         isCompletingPurchase = false;
         targetType = type;
         wasReadyToUnlock = false;
@@ -516,6 +540,8 @@ public class BallUnlockPopup : SfxBehaviourTirgger
 
         PlayInAnimation();
 
+        // A tap on the hero card must not also activate a button underneath the new popup.
+        inputReadyAt = Time.unscaledTime + (animator != null ? 0.35f : 0f);
         isOpening = false;
         openRoutine = null;
     }
@@ -967,7 +993,7 @@ public class BallUnlockPopup : SfxBehaviourTirgger
 
     public void Close()
     {
-        if (isOpening)
+        if (isOpening || Time.unscaledTime < inputReadyAt)
             return;
 
         if (animator == null ||
@@ -1128,7 +1154,7 @@ public class BallUnlockPopup : SfxBehaviourTirgger
     private void RunPurchaseWhenConnected(
     Action purchaseAction)
     {
-        if (purchaseConnectionRoutine != null)
+        if (purchaseConnectionRoutine != null || isOpening || Time.unscaledTime < inputReadyAt)
             return;
 
         if (isCompletingPurchase)

@@ -11,6 +11,8 @@ public class BallChoiceItemUI : SfxBehaviourTirgger
     [SerializeField] private TextMeshProUGUI mergeCountText;
     [SerializeField] private Image profileImage;
     [SerializeField] private Button selectionButton;
+    [SerializeField] private Graphic focusCanvasGraphic;
+    [SerializeField] private RectTransform requiredFocusVisual;
 
     [Header("Selection Appearance")]
     [SerializeField]
@@ -56,7 +58,26 @@ public class BallChoiceItemUI : SfxBehaviourTirgger
     private Coroutine lockedFadeRoutine;
     private bool isLocked;
     private bool forceFullColor;
-    private bool showingCatTutorial;
+    private enum CardPresentation { Intro, Tutorial, LockedIdle }
+    private CardPresentation presentation;
+    private bool presentationInitialized;
+    private bool featurePresentationIntroduced;
+    private bool displayOnly;
+
+    internal bool TryGetFocusTarget(out RectTransform target, out Canvas source)
+    {
+        target = transform as RectTransform;
+        source = focusCanvasGraphic != null ? focusCanvasGraphic.canvas : null;
+        return target != null && source != null;
+    }
+
+    internal RectTransform RequiredFocusVisual => requiredFocusVisual;
+
+    internal float FeatureBounceDuration =>
+        revealAnimator != null && presentation == CardPresentation.Tutorial
+            ? revealAnimator.FeatureBounceDuration : 0f;
+    internal bool IsFeatureBouncePlaying =>
+        revealAnimator != null && revealAnimator.IsFeatureBouncePlaying;
 
     public BallType Type { get; private set; }
     public bool IsSelected { get; private set; }
@@ -80,14 +101,9 @@ public class BallChoiceItemUI : SfxBehaviourTirgger
 
     private void OnEnable()
     {
-        // The menu can be hidden and reopened without rebuilding its cards.
-        if (!showingCatTutorial)
-            return;
-
-        if (ShouldShowCatTutorial(isLocked))
-            revealAnimator?.PlayTutorial();
-        else
-            SetCatTutorialPresentation(false);
+        // Reapply the owned/locked state if the menu is reopened without rebuilding.
+        if (presentationInitialized && !displayOnly)
+            SyncCardPresentation(force: true);
     }
 
     private void OnDisable()
@@ -133,9 +149,12 @@ public class BallChoiceItemUI : SfxBehaviourTirgger
         Type = type;
         forceFullColor = false;
 
-        bool showCatTutorial = ShouldShowCatTutorial(locked);
-        SetCatTutorialPresentation(showCatTutorial);
-        SetCatRevealImmediate(showCatTutorial);
+        revealAnimator?.CancelFeatureBounce();
+        displayOnly = false;
+        featurePresentationIntroduced = false;
+        isLocked = locked;
+        presentationInitialized = false;
+        SyncCardPresentation(force: true);
 
         SetProfileSprite(profileSprite);
         Refresh();
@@ -158,6 +177,9 @@ public class BallChoiceItemUI : SfxBehaviourTirgger
     {
         bool stateChanged = isLocked != locked;
 
+        if (!locked && IsFeatureBouncePlaying)
+            revealAnimator.CancelFeatureBounce();
+
         isLocked = locked;
 
         float targetAlpha = locked ? 1f : 0f;
@@ -172,33 +194,63 @@ public class BallChoiceItemUI : SfxBehaviourTirgger
         }
 
         RefreshCardVisual(immediate);
+        if (!displayOnly && presentationInitialized)
+            SyncCardPresentation();
     }
 
     public void PlayBallUnlockFeatureReveal()
     {
-        if (Type != BallType.Cat)
+        if (Type != BallType.Cat || !isLocked || displayOnly ||
+            featurePresentationIntroduced || IsFeatureBouncePlaying)
             return;
 
-        SetCatTutorialPresentation(false);
-        PlayCatRevealFade();
-    }
-
-    private bool ShouldShowCatTutorial(bool locked)
-    {
-        return Type == BallType.Cat && locked &&
-            (!BallUnlockFeatureProgress.IsUnlocked || BallUnlockFeatureProgress.ShouldShowFtue);
-    }
-
-    private void SetCatTutorialPresentation(bool show)
-    {
-        if (showingCatTutorial == show)
+        if (presentation == CardPresentation.Tutorial && revealAnimator != null &&
+            revealAnimator.TryPlayFeatureBounce(ApplyFeaturePresentationAtPeak))
             return;
 
-        showingCatTutorial = show;
-        if (show)
-            revealAnimator?.PlayTutorial();
+        ApplyFeaturePresentationAtPeak();
+    }
+
+    private void ApplyFeaturePresentationAtPeak()
+    {
+        if (!isLocked || displayOnly)
+            return;
+        featurePresentationIntroduced = true;
+        SyncCardPresentation(animateCover: true);
+    }
+
+    private void SyncCardPresentation(bool force = false, bool animateCover = false)
+    {
+        CardPresentation next = CardPresentation.Intro;
+        if (Type == BallType.Cat && isLocked)
+        {
+            bool showTutorial = !BallUnlockFeatureProgress.IsUnlocked ||
+                (BallUnlockFeatureProgress.ShouldShowFtue && !featurePresentationIntroduced);
+            next = showTutorial ? CardPresentation.Tutorial : CardPresentation.LockedIdle;
+        }
+
+        if (!force && presentationInitialized && presentation == next)
+            return;
+
+        presentation = next;
+        presentationInitialized = true;
+        if (animateCover && next == CardPresentation.LockedIdle)
+            PlayCatRevealFade();
         else
-            revealAnimator?.PlayIntro();
+            SetCatRevealImmediate(next == CardPresentation.Tutorial);
+
+        switch (next)
+        {
+            case CardPresentation.Tutorial:
+                revealAnimator?.PlayTutorial();
+                break;
+            case CardPresentation.LockedIdle:
+                revealAnimator?.PlayLockedIdle();
+                break;
+            default:
+                revealAnimator?.PlayIntro();
+                break;
+        }
     }
 
     private void SetCatRevealImmediate(bool visible)
@@ -375,11 +427,14 @@ public class BallChoiceItemUI : SfxBehaviourTirgger
         if (selectionButton != null)
             selectionButton.interactable = false;
 
+        displayOnly = true;
         forceFullColor = showFullColor;
         isLocked = showLockedOverlay;
-        SetCatTutorialPresentation(false);
+        SetCatRevealImmediate(false);
         if (showLockedOverlay)
             revealAnimator?.PlayLockedIdle();
+        else
+            revealAnimator?.PlayIntro();
 
         SetLockedCanvasImmediate(
             showLockedOverlay ? 1f : 0f

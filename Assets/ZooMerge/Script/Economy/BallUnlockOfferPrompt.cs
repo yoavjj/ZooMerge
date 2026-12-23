@@ -31,7 +31,7 @@ public class BallUnlockOfferPrompt : MonoBehaviour
             if (definition == null)
                 continue;
 
-            if (definition.unlockedByDefault)
+            if (definition.unlockedByDefault || definition.type == BallType.Cat)
                 continue;
 
             if (manager.IsUnlocked(definition.type))

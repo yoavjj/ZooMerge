@@ -30,6 +30,37 @@ public class PopupNavigationSlider : SfxBehaviourTirgger
     [Header("Tutorial")]
     [SerializeField] private GameObject navigationVisualRoot;
 
+    [Header("Navigation Input")]
+    [SerializeField] private GraphicRaycaster navigationRaycaster;
+    private UnityEngine.Object inputBlockOwner;
+    private bool previousRaycasterEnabled;
+
+    internal void SetInputBlocked(UnityEngine.Object owner, bool blocked)
+    {
+        if (owner == null)
+            return;
+
+        if (blocked)
+        {
+            if (inputBlockOwner == owner)
+                return;
+
+            if (inputBlockOwner == null && navigationRaycaster != null)
+                previousRaycasterEnabled = navigationRaycaster.enabled;
+
+            inputBlockOwner = owner;
+            if (navigationRaycaster != null)
+                navigationRaycaster.enabled = false;
+        }
+        else if (inputBlockOwner == owner)
+        {
+            inputBlockOwner = null;
+            if (navigationRaycaster != null)
+                navigationRaycaster.enabled = previousRaycasterEnabled;
+        }
+    }
+
+
     [Header("Moving Selector")]
     [SerializeField] private RectTransform selector;
 
@@ -378,7 +409,9 @@ public class PopupNavigationSlider : SfxBehaviourTirgger
 
     public void SelectPopupIndex(int index)
     {
-        if (tutorialMode)
+        // Every bottom tab, including unavailable tabs, uses this entry point.
+        if (tutorialMode || inputBlockOwner != null ||
+            PopupManager.Instance?.SharedTutorialFingerHint?.IsRequiredFocusActive == true)
             return;
 
         if (isSwitching)

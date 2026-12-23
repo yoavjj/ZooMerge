@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -30,6 +31,115 @@ public class BallCardRevealAnimator : MonoBehaviour
         Animator.StringToHash("Base Layer.heroCard_tutorial");
     private static readonly int LockedIdleState =
         Animator.StringToHash("Base Layer.heroCard_locked_Idle");
+
+    [Header("Feature Unlock Bounce")]
+    [SerializeField, Min(0f)] private float featureBounceUpDuration = 0.28f;
+    [SerializeField, Min(0f)] private float featureBounceSettleDuration = 0.34f;
+    [SerializeField, Range(1f, 1.3f)] private float featureBouncePeak = 1.15f;
+    [SerializeField, Range(0.9f, 1f)] private float featureBounceUndershoot = 0.98f;
+    [SerializeField] private AnimationCurve featureBounceCurve =
+        AnimationCurve.EaseInOut(0f, 0f, 1f, 1f);
+
+    private Coroutine featureBounceRoutine;
+    private Vector3 featureBounceBaseScale;
+    private Vector3 featureBounceVisualScale;
+    private bool featureBounceActive;
+
+    internal float FeatureBounceDuration =>
+        featureBounceUpDuration + featureBounceSettleDuration;
+    internal bool IsFeatureBouncePlaying => featureBounceActive;
+
+    // Apply the short root-scale pulse after the Animator has evaluated its own clip.
+    // Subscribe only for the transition; no always-running animation logic.
+    internal bool TryPlayFeatureBounce(Action atPeak)
+    {
+        if (!Application.isPlaying || !isActiveAndEnabled || revealAnimator == null ||
+            !revealAnimator.isActiveAndEnabled || featureBounceActive ||
+            FeatureBounceDuration <= 0f)
+            return false;
+
+        featureBounceBaseScale = transform.localScale;
+        featureBounceVisualScale = featureBounceBaseScale;
+        featureBounceActive = true;
+        Canvas.willRenderCanvases += ApplyFeatureBounceScale;
+        featureBounceRoutine = StartCoroutine(FeatureBounceRoutine(atPeak));
+        return true;
+    }
+
+    private IEnumerator FeatureBounceRoutine(Action atPeak)
+    {
+        float start = Time.unscaledTime;
+        float up = featureBounceUpDuration;
+        float settle = featureBounceSettleDuration;
+
+        // Keep the old state on the way up.
+        while (up > 0f && Time.unscaledTime - start < up)
+        {
+            float t = Mathf.Clamp01((Time.unscaledTime - start) / up);
+            SetFeatureBounceScale(Mathf.LerpUnclamped(1f, featureBouncePeak, BounceEase(t)));
+            yield return null;
+        }
+
+        // Apply the new Animator state at exactly the maximum size.
+        SetFeatureBounceScale(featureBouncePeak);
+        atPeak?.Invoke();
+        if (revealAnimator != null && revealAnimator.isActiveAndEnabled)
+            revealAnimator.Update(0f);
+        ApplyFeatureBounceScale();
+        yield return null;
+
+        // Finish smoothly with a tiny undershoot rather than a hard landing.
+        start = Time.unscaledTime;
+        const float landingPoint = 0.77f;
+        while (settle > 0f && Time.unscaledTime - start < settle)
+        {
+            float t = Mathf.Clamp01((Time.unscaledTime - start) / settle);
+            float factor = t < landingPoint
+                ? Mathf.LerpUnclamped(featureBouncePeak, featureBounceUndershoot,
+                    BounceEase(t / landingPoint))
+                : Mathf.LerpUnclamped(featureBounceUndershoot, 1f,
+                    BounceEase((t - landingPoint) / (1f - landingPoint)));
+            SetFeatureBounceScale(factor);
+            yield return null;
+        }
+
+        featureBounceRoutine = null;
+        FinishFeatureBounce();
+    }
+
+    private float BounceEase(float t) =>
+        featureBounceCurve != null ? featureBounceCurve.Evaluate(t) : Mathf.SmoothStep(0f, 1f, t);
+
+    private void SetFeatureBounceScale(float multiplier)
+    {
+        featureBounceVisualScale = featureBounceBaseScale * multiplier;
+        ApplyFeatureBounceScale();
+    }
+
+    private void ApplyFeatureBounceScale()
+    {
+        if (featureBounceActive)
+            transform.localScale = featureBounceVisualScale;
+    }
+
+    internal void CancelFeatureBounce()
+    {
+        if (featureBounceRoutine != null)
+        {
+            StopCoroutine(featureBounceRoutine);
+            featureBounceRoutine = null;
+        }
+        FinishFeatureBounce();
+    }
+
+    private void FinishFeatureBounce()
+    {
+        if (!featureBounceActive)
+            return;
+        featureBounceActive = false;
+        Canvas.willRenderCanvases -= ApplyFeatureBounceScale;
+        transform.localScale = featureBounceBaseScale;
+    }
 
     private Material runtimeMaterial;
     private Material originalMaterial;
@@ -164,11 +274,13 @@ public class BallCardRevealAnimator : MonoBehaviour
 
     private void OnDisable()
     {
+        CancelFeatureBounce();
         CleanupRuntimeMaterial();
     }
 
     private void OnDestroy()
     {
+        CancelFeatureBounce();
         CleanupRuntimeMaterial();
     }
 

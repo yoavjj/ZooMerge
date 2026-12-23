@@ -48,6 +48,7 @@ public class PopupManager : SfxBehaviourTirgger
 
     [Header("Collect FTUE")]
     [SerializeField] private TutorialFingerHint collectDoveHint;
+    internal TutorialFingerHint SharedTutorialFingerHint => collectDoveHint;
     [SerializeField, Min(0f)] private float collectDoveHintDelay = 1.1f;
 
     private Coroutine collectDoveHintRoutine;
@@ -641,8 +642,14 @@ public class PopupManager : SfxBehaviourTirgger
                 var target = widget.ClaimHintTarget;
                 if (target != null && target.isActiveAndEnabled && collectDoveHint.isActiveAndEnabled)
                 {
+                    if (collectDoveHint.IsRequiredFocusActive)
+                    {
+                        yield return null;
+                        continue;
+                    }
+
                     collectDoveHint.PointAt(target, widget.DoveHintArtwork);
-                    if (deferred && collectDoveHint.IsVisible)
+                    if (deferred && collectDoveHint.IsClaimPointingAt(target))
                         CooldownRewardProgress.MarkClaimHintShown();
                     break;
                 }
@@ -665,7 +672,7 @@ public class PopupManager : SfxBehaviourTirgger
             collectDoveHintRoutine = null;
         }
 
-        collectDoveHint?.StopPointing();
+        collectDoveHint?.StopClaimPointing();
     }
 
     public void InitializeProgressBarNow()

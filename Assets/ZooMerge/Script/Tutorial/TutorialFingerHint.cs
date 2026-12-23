@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 
-public class TutorialFingerHint : MonoBehaviour
+public class TutorialFingerHint : MonoBehaviour, ICanvasRaycastFilter
 {
     [Header("Refs")]
     [SerializeField] private RectTransform movementRoot;
@@ -50,6 +50,18 @@ public class TutorialFingerHint : MonoBehaviour
     [SerializeField, Min(0f), Tooltip("Image height in canvas units. Zero keeps the authored height.")]
     private float claimHeight = 600f;
 
+    [Header("Required Card Focus")]
+    [SerializeField, Min(0f)] private float requiredFocusWidth = 450f;
+    [SerializeField, Min(0f)] private float requiredFocusHeight = 450f;
+    [SerializeField] private Vector2 requiredFocusOffset = new Vector2(-45f, -30f);
+    [SerializeField, Min(0f)] private float requiredFocusPadding = 0f;
+    [SerializeField, Min(0f)] private float requiredFocusFeather = 6f;
+    [SerializeField] private int requiredFocusSortingOrder = 1000;
+    [SerializeField, Min(0f)] private float requiredFocusFadeInDuration = 0.6f;
+    [SerializeField, Min(0f)] private float requiredFingerEntryDelay = 0.10f;
+    [SerializeField, Min(0f)] private float requiredFingerFadeInDuration = 0.50f;
+    [SerializeField, Range(0f, 1f)] private float requiredFingerStartScale = 0.72f;
+
     [Header("Pointing Spotlight")]
     [SerializeField] private Image pointingSpotlight;
     [SerializeField, Min(0f)] private float spotlightPadding = 22f;
@@ -73,12 +85,15 @@ public class TutorialFingerHint : MonoBehaviour
     private static readonly int FocusRectId = Shader.PropertyToID("_FocusRect");
     private static readonly int AccentEllipseId = Shader.PropertyToID("_AccentEllipse");
     private static readonly int DimRectId = Shader.PropertyToID("_DimRect");
+    private static readonly int FeatherId = Shader.PropertyToID("_Feather");
 
     private CircleDragInput input;
     private RectTransform spotlightRect;
     private CanvasRenderer spotlightRenderer;
     private Material spotlightMaterial;
     private bool spotlightHasBounds;
+    private bool previousSpotlightWasRequired;
+    private float authoredSpotlightFeather;
     private Rect previousTargetRect;
     private Rect previousAccentRect;
     private Rect previousSpotlightRect;
@@ -105,6 +120,156 @@ public class TutorialFingerHint : MonoBehaviour
     private Image pointingTarget;
     private bool pointingDismissRequested;
     private bool previousRaycastTarget;
+    private bool requiredFocusActive;
+    private RectTransform requiredFocusTarget;
+    private RectTransform requiredFocusVisualTarget;
+    private RectTransform requiredFocusAllowedTarget;
+    private GameObject requiredFocusModal;
+    private bool requiredFocusSuspended;
+    private Canvas requiredFocusRootCanvas;
+    private int previousFocusSortingOrder;
+    private bool previousCullTransparentMesh;
+    private Camera requiredFocusCamera;
+    private bool previousSpotlightRaycastTarget;
+    private int previousFocusSiblingIndex;
+    private float requiredFocusInputReadyAt;
+    private float previousRequiredFingerAlpha;
+    private bool requiredFingerAlphaCaptured;
+
+    public bool IsRequiredFocusActive => requiredFocusActive;
+    internal bool IsRequiredFocusReady =>
+        requiredFocusActive && !requiredFocusSuspended && Time.unscaledTime >= requiredFocusInputReadyAt;
+    public bool IsHintBusy => isShowing || isPointing || standaloneFocus;
+
+    public bool IsClaimPointingAt(Image target) =>
+        isPointing && !pointingAtFocus && pointingTarget == target;
+
+    // The same dim Image becomes a click-through spotlight only for mandatory hints.
+    public bool IsRaycastLocationValid(Vector2 screenPoint, Camera eventCamera)
+    {
+        if (!requiredFocusActive)
+            return true;
+
+        if (requiredFocusSuspended)
+            return false;
+
+        // An explicitly permitted secondary control (e.g. Settings) remains
+        // tappable even while the required card is still animating in.
+        if (requiredFocusAllowedTarget != null && requiredFocusAllowedTarget.gameObject.activeInHierarchy &&
+            RectTransformUtility.RectangleContainsScreenPoint(requiredFocusAllowedTarget, screenPoint, requiredFocusCamera))
+            return false;
+
+        return !IsRequiredFocusReady || requiredFocusTarget == null ||
+               !RectTransformUtility.RectangleContainsScreenPoint(
+                   requiredFocusVisualTarget != null ? requiredFocusVisualTarget : requiredFocusTarget,
+                   screenPoint, requiredFocusCamera);
+    }
+
+    internal bool TryShowRequiredFocus(RectTransform target, Canvas source, float cardTransitionDuration = 0f, RectTransform visualTarget = null, RectTransform allowedTarget = null)
+    {
+        if (IsHintBusy || pointingSpotlight == null ||
+            !TryGetPointingCameras(source, out Camera sourceCamera, out _))
+            return false;
+
+        requiredFocusVisualTarget = visualTarget != null ? visualTarget : target;
+        if (!TryShowFocusInternal(target, source, 0f, true))
+        {
+            requiredFocusVisualTarget = null;
+            return false;
+        }
+
+        requiredFocusTarget = target;
+        requiredFocusAllowedTarget = allowedTarget;
+        requiredFocusCamera = sourceCamera;
+        previousSpotlightRaycastTarget = pointingSpotlight.raycastTarget;
+        requiredFocusActive = true;
+        previousFocusSiblingIndex = transform.GetSiblingIndex();
+        transform.SetAsLastSibling();
+
+        // Override-sorting popup button canvases can otherwise outrank the HUD raycaster.
+        // Lift the existing overlay for this mandatory hint only, then restore it.
+        requiredFocusRootCanvas = canvas.rootCanvas;
+        previousFocusSortingOrder = requiredFocusRootCanvas.sortingOrder;
+        requiredFocusRootCanvas.sortingOrder = Mathf.Max(previousFocusSortingOrder, requiredFocusSortingOrder);
+        previousCullTransparentMesh = spotlightRenderer.cullTransparentMesh;
+        spotlightRenderer.cullTransparentMesh = false;
+        pointingSpotlight.raycastTarget = true;
+        requiredFocusInputReadyAt = Time.unscaledTime + Mathf.Max(
+            Mathf.Max(requiredFocusFadeInDuration, requiredFingerEntryDelay + requiredFingerFadeInDuration),
+            cardTransitionDuration + 0.05f);
+
+        if (!TryPointAtFocus(target, source, requiredFocusWidth, requiredFocusHeight,
+                default, requiredFocusOffset))
+        {
+            HideFocus();
+            return false;
+        }
+
+        return true;
+    }
+
+    internal void SuspendRequiredFocusForModal(GameObject modal)
+    {
+        if (!requiredFocusActive || modal == null || requiredFocusSuspended)
+            return;
+
+        // Keep the mandatory flow active, but let the existing modal handle input.
+        requiredFocusModal = modal;
+        requiredFocusSuspended = true;
+        if (requiredFocusRootCanvas != null)
+            requiredFocusRootCanvas.sortingOrder = previousFocusSortingOrder;
+        pointingSpotlight.raycastTarget = false;
+        spotlightRenderer.SetAlpha(0f);
+        fingerImage.canvasRenderer.SetAlpha(0f);
+    }
+
+    private void ResumeRequiredFocusAfterModal()
+    {
+        requiredFocusModal = null;
+        requiredFocusSuspended = false;
+        if (requiredFocusRootCanvas != null)
+            requiredFocusRootCanvas.sortingOrder = Mathf.Max(previousFocusSortingOrder, requiredFocusSortingOrder);
+        pointingSpotlight.raycastTarget = true;
+        requiredFocusInputReadyAt = Time.unscaledTime +
+            Mathf.Max(requiredFocusFadeInDuration, requiredFingerEntryDelay + requiredFingerFadeInDuration);
+    }
+
+    internal bool IsRequiredFocusFor(RectTransform target) =>
+        requiredFocusActive && requiredFocusTarget == target;
+
+    internal void HideRequiredFocus(RectTransform target)
+    {
+        if (IsRequiredFocusFor(target))
+            HideFocus();
+    }
+
+    private void ReleaseRequiredFocus()
+    {
+        if (!requiredFocusActive)
+            return;
+
+        requiredFocusActive = false;
+        requiredFocusTarget = null;
+        requiredFocusVisualTarget = null;
+        requiredFocusAllowedTarget = null;
+        requiredFocusModal = null;
+        requiredFocusSuspended = false;
+        requiredFocusCamera = null;
+        if (requiredFocusRootCanvas != null)
+            requiredFocusRootCanvas.sortingOrder = previousFocusSortingOrder;
+        requiredFocusRootCanvas = null;
+        if (spotlightRenderer != null)
+            spotlightRenderer.cullTransparentMesh = previousCullTransparentMesh;
+        transform.SetSiblingIndex(previousFocusSiblingIndex);
+        if (pointingSpotlight != null)
+            pointingSpotlight.raycastTarget = previousSpotlightRaycastTarget;
+    }
+
+    public void StopClaimPointing()
+    {
+        if (isPointing && !pointingAtFocus)
+            StopPointing();
+    }
 
     public bool IsVisible =>
     fingerRoot != null &&
@@ -160,6 +325,9 @@ public class TutorialFingerHint : MonoBehaviour
         CircleDragInput dragInput,
         int fingerIndex)
     {
+        if (requiredFocusActive)
+            return;
+
         if (fingerRoot == null ||
             fingerImage == null ||
             movementRoot == null ||
@@ -219,7 +387,7 @@ public class TutorialFingerHint : MonoBehaviour
 
     public void PointAt(Image target, RectTransform spotlightAccent = null)
     {
-        if (!isActiveAndEnabled || target == null || !target.isActiveAndEnabled ||
+        if (requiredFocusActive || !isActiveAndEnabled || target == null || !target.isActiveAndEnabled ||
             movementRoot == null || fingerRoot == null || fingerImage == null || canvas == null)
             return;
 
@@ -236,10 +404,10 @@ public class TutorialFingerHint : MonoBehaviour
         pointingTarget = target;
         CoinCooldownWidget.ClaimAccepted += HandleClaimAccepted;
         movementRoutine = StartCoroutine(PointRoutine(target.rectTransform, spotlightAccent, sourceCamera, hintCamera,
-            tipOffset, Mathf.Max(0.1f, pointDuration), default));
+            tipOffset, Mathf.Max(0.1f, pointDuration), default, claimOffset));
     }
 
-    internal bool TryPointAtFocus(RectTransform target, Canvas source, float width, float height, Vector2 waveFootprint)
+    internal bool TryPointAtFocus(RectTransform target, Canvas source, float width, float height, Vector2 waveFootprint, Vector2? offset = null)
     {
         if (!standaloneFocus || !isActiveAndEnabled || isPointing || isShowing || target == null ||
             !target.gameObject.activeInHierarchy || movementRoot == null || fingerRoot == null || fingerImage == null ||
@@ -249,7 +417,7 @@ public class TutorialFingerHint : MonoBehaviour
         pointingAtFocus = true;
         Vector3 tipOffset = BeginPointing(width, height);
         movementRoutine = StartCoroutine(PointRoutine(target, null, sourceCamera, hintCamera, tipOffset,
-            float.PositiveInfinity, waveFootprint));
+            float.PositiveInfinity, waveFootprint, offset ?? claimOffset));
         return true;
     }
 
@@ -266,6 +434,12 @@ public class TutorialFingerHint : MonoBehaviour
         isPointing = true;
         pointingDismissRequested = false;
         fingerRoot.gameObject.SetActive(true);
+        if (requiredFocusActive)
+        {
+            previousRequiredFingerAlpha = fingerImage.canvasRenderer.GetAlpha();
+            requiredFingerAlphaCaptured = true;
+            fingerImage.canvasRenderer.SetAlpha(0f);
+        }
         return tipOffset;
     }
 
@@ -286,20 +460,26 @@ public class TutorialFingerHint : MonoBehaviour
 
     private bool standaloneFocus;
 
-    public bool TryShowFocus(RectTransform target, Canvas source)
+    public bool TryShowFocus(RectTransform target, Canvas source) =>
+        TryShowFocusInternal(target, source, 1f);
+
+    private bool TryShowFocusInternal(RectTransform target, Canvas source, float initialVisibility, bool required = false)
     {
-        if (!isActiveAndEnabled || (isPointing && !pointingAtFocus) || isShowing || target == null ||
+        if (requiredFocusActive || !isActiveAndEnabled || (isPointing && !pointingAtFocus) || isShowing || target == null ||
             !target.gameObject.activeInHierarchy ||
             !TryGetPointingCameras(source, out Camera sourceCamera, out Camera hintCamera))
             return false;
 
-        UpdateSpotlight(target, target.rect, null, sourceCamera, hintCamera, 1f);
+        RectTransform boundsTarget = required && requiredFocusVisualTarget != null
+            ? requiredFocusVisualTarget : target;
+        UpdateSpotlight(boundsTarget, boundsTarget.rect, null, sourceCamera, hintCamera, initialVisibility, required);
         standaloneFocus = spotlightHasBounds;
         return standaloneFocus;
     }
 
     public void HideFocus()
     {
+        ReleaseRequiredFocus();
         if (pointingAtFocus)
             StopPointing();
 
@@ -362,19 +542,35 @@ public class TutorialFingerHint : MonoBehaviour
         return fingerRoot.InverseTransformPoint(tip);
     }
 
-    private IEnumerator PointRoutine(RectTransform target, RectTransform spotlightAccent, Camera sourceCamera, Camera hintCamera, Vector3 tipOffset, float duration, Vector2 waveFootprint)
+    private IEnumerator PointRoutine(RectTransform target, RectTransform spotlightAccent, Camera sourceCamera, Camera hintCamera, Vector3 tipOffset, float duration, Vector2 waveFootprint, Vector2 offset)
     {
         bool drivesSpotlight = !pointingAtFocus;
+        bool required = requiredFocusActive;
         float start = Time.unscaledTime;
         while (!pointingDismissRequested && target != null && target.gameObject.activeInHierarchy)
         {
+            if (required && requiredFocusSuspended)
+            {
+                if (requiredFocusModal != null)
+                {
+                    yield return null;
+                    continue;
+                }
+
+                ResumeRequiredFocusAfterModal();
+                start = Time.unscaledTime;
+            }
+
             float elapsed = Time.unscaledTime - start;
             if (elapsed >= duration)
                 break;
 
             // Move the fingertip up and right into the lower-left of the target.
             Rect rect = target.rect;
-            float phase = Mathf.PingPong(elapsed * 2f / Mathf.Max(0.1f, oneWayDuration), 1f);
+            float waveTime = required
+                ? Mathf.Max(0f, elapsed - requiredFingerEntryDelay - requiredFingerFadeInDuration)
+                : elapsed;
+            float phase = Mathf.PingPong(waveTime * 2f / Mathf.Max(0.1f, oneWayDuration), 1f);
             float reach = movementCurve != null ? movementCurve.Evaluate(phase) : phase;
             Vector2 reachSize = waveFootprint == Vector2.zero ? rect.size : waveFootprint;
             Vector3 targetPoint = target.TransformPoint(new Vector3(
@@ -386,11 +582,32 @@ public class TutorialFingerHint : MonoBehaviour
             {
                 float t = scaleInDuration > 0f ? Mathf.Clamp01(elapsed / scaleInDuration) : 1f;
                 float visibility = t < 1f && scaleCurve != null ? scaleCurve.Evaluate(t) : t;
+                float spotlightVisibility = drivesSpotlight ? visibility : 1f;
+
+                if (required)
+                {
+                    float dimT = requiredFocusFadeInDuration > 0f
+                        ? Mathf.Clamp01(elapsed / requiredFocusFadeInDuration) : 1f;
+                    spotlightVisibility = Mathf.SmoothStep(0f, 1f, dimT);
+                    float fingerT = requiredFingerFadeInDuration > 0f
+                        ? Mathf.Clamp01((elapsed - requiredFingerEntryDelay) / requiredFingerFadeInDuration)
+                        : (elapsed >= requiredFingerEntryDelay ? 1f : 0f);
+                    float fingerEase = Mathf.SmoothStep(0f, 1f, fingerT);
+                    visibility = Mathf.Lerp(requiredFingerStartScale, 1f, fingerEase);
+                    float fingerAlpha = previousRequiredFingerAlpha * fingerEase;
+                    if (fingerImage.canvasRenderer.GetAlpha() != fingerAlpha)
+                        fingerImage.canvasRenderer.SetAlpha(fingerAlpha);
+                }
+
                 fingerRoot.localScale = baseScale * visibility;
                 if (drivesSpotlight || standaloneFocus)
-                    UpdateSpotlight(target, rect, spotlightAccent, sourceCamera, hintCamera, drivesSpotlight ? visibility : 1f);
+                {
+                    RectTransform boundsTarget = required && requiredFocusVisualTarget != null
+                        ? requiredFocusVisualTarget : target;
+                    UpdateSpotlight(boundsTarget, boundsTarget.rect, spotlightAccent, sourceCamera, hintCamera, spotlightVisibility, required);
+                }
                 Vector3 tipInParent = movementRoot.InverseTransformVector(fingerRoot.TransformVector(tipOffset));
-                position += claimOffset;
+                position += offset;
                 fingerRoot.localPosition = new Vector3(position.x - tipInParent.x, position.y - tipInParent.y, baseLocalPosition.z);
             }
             else
@@ -416,7 +633,7 @@ public class TutorialFingerHint : MonoBehaviour
         movementRoutine = null;
     }
 
-    private void UpdateSpotlight(RectTransform target, Rect targetRect, RectTransform accent, Camera sourceCamera, Camera hintCamera, float visibility)
+    private void UpdateSpotlight(RectTransform target, Rect targetRect, RectTransform accent, Camera sourceCamera, Camera hintCamera, float visibility, bool required = false)
     {
         if (spotlightRect == null)
             return;
@@ -429,11 +646,12 @@ public class TutorialFingerHint : MonoBehaviour
         Rect accentRect = hasAccent ? accent.rect : default;
         Matrix4x4 accentMatrix = hasAccent ? accent.localToWorldMatrix : default;
 
-        if (!spotlightHasBounds || targetRect != previousTargetRect || dimRect != previousSpotlightRect ||
+        if (!spotlightHasBounds || required != previousSpotlightWasRequired || targetRect != previousTargetRect || dimRect != previousSpotlightRect ||
             targetMatrix != previousTargetMatrix || dimMatrix != previousSpotlightMatrix || screen != previousSpotlightScreen ||
             accentRect != previousAccentRect || accentMatrix != previousAccentMatrix)
         {
-            if (!TryProjectSpotlightBounds(targetRect, targetMatrix, sourceCamera, hintCamera, out Vector4 focusBounds))
+            float padding = required ? requiredFocusPadding : spotlightPadding;
+            if (!TryProjectSpotlightBounds(targetRect, targetMatrix, sourceCamera, hintCamera, padding, out Vector4 focusBounds))
             {
                 DisableSpotlight();
                 return;
@@ -441,15 +659,18 @@ public class TutorialFingerHint : MonoBehaviour
 
             Vector4 accentBounds = Vector4.zero;
             if (hasAccent)
-                TryProjectSpotlightBounds(accentRect, accentMatrix, sourceCamera, hintCamera, out accentBounds);
+                TryProjectSpotlightBounds(accentRect, accentMatrix, sourceCamera, hintCamera, padding, out accentBounds);
 
             if (spotlightMaterial == null)
             {
                 spotlightMaterial = new Material(pointingSpotlight.material);
+                authoredSpotlightFeather = spotlightMaterial.GetFloat(FeatherId);
                 pointingSpotlight.material = spotlightMaterial;
             }
 
+            spotlightMaterial.SetFloat(FeatherId, required ? requiredFocusFeather : authoredSpotlightFeather);
             spotlightMaterial.SetVector(FocusRectId, focusBounds);
+            previousSpotlightWasRequired = required;
             spotlightMaterial.SetVector(AccentEllipseId, accentBounds);
             spotlightMaterial.SetVector(DimRectId, new Vector4(dimRect.xMin, dimRect.yMin, dimRect.width, dimRect.height));
 
@@ -472,7 +693,7 @@ public class TutorialFingerHint : MonoBehaviour
             spotlightRenderer.SetAlpha(alpha);
     }
 
-    private bool TryProjectSpotlightBounds(Rect rect, Matrix4x4 matrix, Camera sourceCamera, Camera hintCamera, out Vector4 bounds)
+    private bool TryProjectSpotlightBounds(Rect rect, Matrix4x4 matrix, Camera sourceCamera, Camera hintCamera, float padding, out Vector4 bounds)
     {
         bounds = Vector4.zero;
         if (rect.width <= 0f || rect.height <= 0f)
@@ -492,7 +713,7 @@ public class TutorialFingerHint : MonoBehaviour
         }
 
         Vector2 center = (min + max) * 0.5f;
-        Vector2 halfSize = (max - min) * 0.5f + Vector2.one * spotlightPadding;
+        Vector2 halfSize = (max - min) * 0.5f + Vector2.one * padding;
         bounds = new Vector4(center.x, center.y, halfSize.x, halfSize.y);
         return true;
     }
@@ -512,10 +733,24 @@ public class TutorialFingerHint : MonoBehaviour
             return;
 
         isPointing = false;
+        if (requiredFocusActive)
+        {
+            ReleaseRequiredFocus();
+            standaloneFocus = false;
+            DisableSpotlight();
+        }
+
         if (!pointingAtFocus)
         {
             CoinCooldownWidget.ClaimAccepted -= HandleClaimAccepted;
             DisableSpotlight();
+        }
+
+        if (requiredFingerAlphaCaptured)
+        {
+            requiredFingerAlphaCaptured = false;
+            if (fingerImage != null)
+                fingerImage.canvasRenderer.SetAlpha(previousRequiredFingerAlpha);
         }
 
         pointingAtFocus = false;

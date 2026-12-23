@@ -49,6 +49,7 @@ public class MainMenuUI : SfxBehaviourTirgger
     private const string COLLECT_FTUE_POPUP = "CollectFTUEPopup";
 
     [Header("Settings Popup")]
+    [SerializeField] private RectTransform settingsButtonFocusTarget;
     private GameObject settingsPopupInstance;
     private const string SETTINGS_POPUP = "SettingsPopup";
 
@@ -63,9 +64,17 @@ public class MainMenuUI : SfxBehaviourTirgger
     [Header("Ball Unlock Feature FTUE")]
     [SerializeField] private BallUnlockOfferPrompt unlockOfferPrompt;
     [SerializeField, Min(0f)] private float ballUnlockFeatureFtueDelay = 1.5f;
+    [SerializeField] private float ballUnlockPopupYOffset = 120f;
 
     private Coroutine ballUnlockFeatureFtueRoutine;
     private bool ballUnlockFeatureFtueBlocking;
+
+    private void SetBallUnlockFeatureFtueBlocking(bool blocked)
+    {
+        ballUnlockFeatureFtueBlocking = blocked;
+        PopupNavigationSlider.Instance?.SetInputBlocked(this, blocked);
+    }
+
 
     // Main menu tutorial dialogue
     private bool menuStarted;
@@ -122,6 +131,7 @@ public class MainMenuUI : SfxBehaviourTirgger
         {
             TutorialController.Instance?
                 .TryStartMenuDialogue();
+            InitializeBallUnlockFeatureFtue();
         }
 
         OutOfTriesPopup.RetriesPurchased +=
@@ -142,6 +152,13 @@ public class MainMenuUI : SfxBehaviourTirgger
 
     private void OnDisable()
     {
+        ballChoiceMenu?.CancelBallUnlockFtue();
+        if (ballUnlockFeatureFtueRoutine != null)
+        {
+            StopCoroutine(ballUnlockFeatureFtueRoutine);
+            ballUnlockFeatureFtueRoutine = null;
+        }
+        SetBallUnlockFeatureFtueBlocking(false);
         TutorialController.TutorialStateChanged -=
             OnTutorialStateChanged;
 
@@ -384,7 +401,7 @@ public class MainMenuUI : SfxBehaviourTirgger
 
         // Block Play immediately.
         // Do not wait until the popup actually appears.
-        ballUnlockFeatureFtueBlocking = true;
+        SetBallUnlockFeatureFtueBlocking(true);
 
         RefreshPlayButtonState();
 
@@ -408,63 +425,24 @@ public class MainMenuUI : SfxBehaviourTirgger
         if (ballUnlockFeatureFtueDelay > 0f)
             yield return new WaitForSecondsRealtime(ballUnlockFeatureFtueDelay);
 
+        var sharedHint = PopupManager.Instance?.SharedTutorialFingerHint;
+        while (settingsPopupInstance != null || (sharedHint != null && sharedHint.IsHintBusy))
+            yield return null;
+
+        if (BallUnlockFeatureProgress.ShouldShowFtue &&
+            ballChoiceMenu != null && ballChoiceMenu.TryBeginBallUnlockFtue(settingsButtonFocusTarget))
+        {
+            while (ballChoiceMenu.IsBallUnlockFocusActive)
+                yield return null;
+
+            while (ballUnlockPopupInstance != null)
+                yield return null;
+        }
+
+        ballChoiceMenu?.CancelBallUnlockFtue();
         ballUnlockFeatureFtueRoutine = null;
-
-        if (!BallUnlockFeatureProgress.ShouldShowFtue)
-        {
-            ballUnlockFeatureFtueBlocking = false;
-            RefreshPlayButtonState();
-            yield break;
-        }
-
-        if (unlockOfferPrompt == null)
-        {
-            Debug.LogWarning("[MainMenuUI] BallUnlockOfferPrompt is missing.");
-
-            ballUnlockFeatureFtueBlocking = false;
-            RefreshPlayButtonState();
-            yield break;
-        }
-
-        if (!unlockOfferPrompt.TryGetAvailableUnlock(out BallType availableType))
-        {
-            Debug.LogWarning("[MainMenuUI] No available animal found for Ball Unlock feature FTUE.");
-
-            ballUnlockFeatureFtueBlocking = false;
-            RefreshPlayButtonState();
-            yield break;
-        }
-
-        bool opened = ShowBallUnlockPopup(availableType);
-
-        if (!opened)
-        {
-            ballUnlockFeatureFtueBlocking = false;
-            RefreshPlayButtonState();
-            yield break;
-        }
-
-        // The feature popup has actually appeared.
-        // Reveal the Cat card now.
-        ballChoiceMenu?.PlayBallUnlockFeatureReveal();
-
-        // The FTUE has now been presented.
-        BallUnlockFeatureProgress.MarkFtueShown();
-
-        // Prevent the normal automatic-offer system from immediately
-        // offering the same animal again.
-        unlockOfferPrompt.MarkAsOffered(availableType);
-
-        Debug.Log(
-            "[MainMenuUI] Ball Unlock feature FTUE shown. " +
-            "Cat feature cover fading out."
-        );
-
-        // Prevent the automatic-offer system from immediately
-        // offering the same animal again.
-        unlockOfferPrompt.MarkAsOffered(availableType);
-
-        Debug.Log("[MainMenuUI] Ball Unlock feature FTUE shown.");
+        SetBallUnlockFeatureFtueBlocking(false);
+        RefreshPlayButtonState();
     }
 
     private IEnumerator ShowCoinCooldownFtueAfterDelay()
@@ -850,7 +828,7 @@ public class MainMenuUI : SfxBehaviourTirgger
 
     public void ShowSettingsPopup()
     {
-        if (settingsPopupInstance != null)
+        if (settingsPopupInstance != null || ballUnlockPopupInstance != null)
             return;
 
         PlayUiSfx(SfxCue.ButtonClick);
@@ -870,6 +848,7 @@ public class MainMenuUI : SfxBehaviourTirgger
         }
 
         settingsPopupInstance = Instantiate(prefab, mainMenuOverlayContainer);
+        ballChoiceMenu?.SuspendBallUnlockFocusForModal(settingsPopupInstance);
     }
 
     public void ForceRefreshProgressUIAndCache()
@@ -900,7 +879,7 @@ public class MainMenuUI : SfxBehaviourTirgger
 
     public void ShowGalaxyRoadmap()
     {
-        if (roadmapOpenOrSpawning)
+        if (ballUnlockFeatureFtueBlocking || roadmapOpenOrSpawning)
             return;
 
         PlayUiSfx(SfxCue.ButtonClick);
@@ -990,7 +969,25 @@ public class MainMenuUI : SfxBehaviourTirgger
 
     private void HandleUnlockPopupRequested(BallType type)
     {
-        ShowBallUnlockPopup(type);
+        bool pending = type == BallType.Cat && BallUnlockFeatureProgress.ShouldShowFtue;
+        if (ballUnlockFeatureFtueBlocking && (type != BallType.Cat ||
+            ballChoiceMenu == null || !ballChoiceMenu.IsBallUnlockFocusActive))
+            return;
+
+        bool opened = ShowBallUnlockPopup(type);
+        if (pending)
+        {
+            if (opened)
+            {
+                ballChoiceMenu?.CompleteBallUnlockFtue();
+            }
+            else
+            {
+                ballChoiceMenu?.CancelBallUnlockFtue();
+                SetBallUnlockFeatureFtueBlocking(false);
+                RefreshPlayButtonState();
+            }
+        }
     }
 
     private bool ShowBallUnlockPopup(BallType type)
@@ -1008,14 +1005,11 @@ public class MainMenuUI : SfxBehaviourTirgger
         }
 
         if (ballUnlockPopupInstance != null)
-        {
-            ballUnlockPopupInstance.Open(type);
-            return true;
-        }
+            return false;
 
         BallUnlockPopup popupPrefab = prefabLibrary.GetBallUnlockPopup(BALL_UNLOCK_POPUP);
 
-        if (popupPrefab == null)
+        if (popupPrefab == null || !popupPrefab.CanOpen(type))
             return false;
 
         ballUnlockPopupInstance = Instantiate(
@@ -1026,6 +1020,7 @@ public class MainMenuUI : SfxBehaviourTirgger
         ballUnlockPopupInstance.Closed += HandleBallUnlockPopupClosed;
         ballUnlockPopupInstance.AnimalUnlocked += HandleAnimalUnlocked;
 
+        ballUnlockPopupInstance.SetContentYOffset(ballUnlockPopupYOffset);
         ballUnlockPopupInstance.Open(type);
 
         return true;
@@ -1050,7 +1045,7 @@ public class MainMenuUI : SfxBehaviourTirgger
         // the player may continue only now.
         if (ballUnlockFeatureFtueBlocking)
         {
-            ballUnlockFeatureFtueBlocking = false;
+            SetBallUnlockFeatureFtueBlocking(false);
             RefreshPlayButtonState();
         }
     }

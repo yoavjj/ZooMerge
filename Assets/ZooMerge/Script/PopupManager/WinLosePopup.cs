@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using TMPro;
 using UnityEngine;
+using UnityEngine.UI;
 using static BallEventManager;
 
 public class WinLosePopup : SfxBehaviourTirgger
@@ -32,6 +33,47 @@ public class WinLosePopup : SfxBehaviourTirgger
     private bool waitingForSummaryCloudSave;
     private bool coinCooldownFtueBlocking;
     private bool ballUnlockFeatureFtueBlocking;
+    [SerializeField] private Button[] ballUnlockBlockedButtons;
+    [SerializeField] private Animator returnConfirmationAnimator;
+    private bool[] previousBallUnlockButtonEnabled;
+
+    private void SetBallUnlockFeatureFtueBlocking(bool blocked)
+    {
+        if (ballUnlockFeatureFtueBlocking == blocked)
+            return;
+
+        ballUnlockFeatureFtueBlocking = blocked;
+        if (ballUnlockBlockedButtons == null)
+            return;
+
+        if (blocked)
+        {
+            if (previousBallUnlockButtonEnabled == null ||
+                previousBallUnlockButtonEnabled.Length != ballUnlockBlockedButtons.Length)
+                previousBallUnlockButtonEnabled = new bool[ballUnlockBlockedButtons.Length];
+
+            for (int i = 0; i < ballUnlockBlockedButtons.Length; i++)
+            {
+                Button button = ballUnlockBlockedButtons[i];
+                if (button == null)
+                    continue;
+
+                previousBallUnlockButtonEnabled[i] = button.enabled;
+                // Disable input itself, including Animator-trigger UnityEvents.
+                // Leave the art and the existing button Animator in place.
+                button.enabled = false;
+            }
+        }
+        else if (previousBallUnlockButtonEnabled != null)
+        {
+            for (int i = 0; i < ballUnlockBlockedButtons.Length; i++)
+            {
+                Button button = ballUnlockBlockedButtons[i];
+                if (button != null)
+                    button.enabled = previousBallUnlockButtonEnabled[i];
+            }
+        }
+    }
 
     private const string OUT_OF_TRIES_POPUP = "OutOfTriesPopup";
     private const string LEVEL_REVEAL = "LevelReveal";
@@ -82,6 +124,7 @@ public class WinLosePopup : SfxBehaviourTirgger
     private BallUnlockOfferPrompt unlockOfferPrompt;
 
     [Header("Settings Popup")]
+    [SerializeField] private RectTransform settingsButtonFocusTarget;
     private GameObject settingsPopupInstance;
     private const string SETTINGS_POPUP = "SettingsPopup";
 
@@ -143,6 +186,8 @@ public class WinLosePopup : SfxBehaviourTirgger
 
     private void OnDisable()
     {
+        ballChoiceMenu?.CancelBallUnlockFtue();
+        SetBallUnlockFeatureFtueBlocking(false);
         if (mergeSummaryPanel != null)
             mergeSummaryPanel.onAllCollectiblesFinished -= HandleSummaryReady;
 
@@ -279,6 +324,8 @@ public class WinLosePopup : SfxBehaviourTirgger
     {
         currentReason = reason;
         levelCompleteContext = isLevelComplete;
+        SetBallUnlockFeatureFtueBlocking(reason == GameOverReason.Won && isLevelComplete &&
+            BallUnlockFeatureProgress.ShouldShowFtue);
 
         RefreshHeroPanelVisibility(reason);
     }
@@ -287,6 +334,8 @@ public class WinLosePopup : SfxBehaviourTirgger
     {
         currentReason = reason;
         levelCompleteContext = isLevelComplete;
+        SetBallUnlockFeatureFtueBlocking(reason == GameOverReason.Won && isLevelComplete &&
+            BallUnlockFeatureProgress.ShouldShowFtue);
 
         RefreshHeroPanelVisibility(reason);
 
@@ -297,10 +346,28 @@ public class WinLosePopup : SfxBehaviourTirgger
         PlayPopupIn();
     }
 
-    private void HandleUnlockPopupRequested(
-    BallType type)
+    private void HandleUnlockPopupRequested(BallType type)
     {
-        ShowBallUnlockPopup(type);
+        bool pending = type == BallType.Cat && BallUnlockFeatureProgress.ShouldShowFtue;
+        if (ballUnlockFeatureFtueBlocking && (type != BallType.Cat ||
+            ballChoiceMenu == null || !ballChoiceMenu.IsBallUnlockFocusActive))
+            return;
+        if (pending && IsSummaryBusy())
+            return;
+
+        bool opened = ShowBallUnlockPopup(type);
+        if (pending)
+        {
+            if (opened)
+            {
+                ballChoiceMenu?.CompleteBallUnlockFtue();
+            }
+            else
+            {
+                // Keep FTUE pending for a later valid menu; never trap the user on a missing prefab.
+                ballChoiceMenu?.CancelBallUnlockFtue();
+            }
+        }
     }
 
     private bool ShowBallUnlockPopup(BallType type)
@@ -318,16 +385,13 @@ public class WinLosePopup : SfxBehaviourTirgger
         }
 
         if (ballUnlockPopupInstance != null)
-        {
-            ballUnlockPopupInstance.Open(type);
-            return true;
-        }
+            return false;
 
         BallUnlockPopup popupPrefab = prefabLibrary.GetBallUnlockPopup(BALL_UNLOCK_POPUP);
 
-        if (popupPrefab == null)
+        if (popupPrefab == null || !popupPrefab.CanOpen(type))
         {
-            Debug.LogWarning("[WinLosePopup] BallUnlockPopup prefab not found.");
+            Debug.LogWarning("[WinLosePopup] BallUnlockPopup prefab or unlock definition not found.");
             return false;
         }
 
@@ -508,7 +572,7 @@ public class WinLosePopup : SfxBehaviourTirgger
 
     public void ShowSettingsPopup()
     {
-        if (settingsPopupInstance != null)
+        if (settingsPopupInstance != null || ballUnlockPopupInstance != null)
             return;
 
         PlayUiSfx(SfxCue.ButtonClick);
@@ -528,11 +592,27 @@ public class WinLosePopup : SfxBehaviourTirgger
         }
 
         settingsPopupInstance = Instantiate(prefab, outOfTriesContainer);
+        ballChoiceMenu?.SuspendBallUnlockFocusForModal(settingsPopupInstance);
         ResetRectTransform(settingsPopupInstance.transform);
+    }
+
+    // The Back to Ark UnityEvent must pass through the same FTUE input gate
+    // instead of triggering the confirmation Animator directly.
+    public void ShowReturnConfirmation()
+    {
+        if (ballUnlockFeatureFtueBlocking ||
+            (ballChoiceMenu != null && ballChoiceMenu.IsBallUnlockFocusActive) ||
+            returnConfirmationAnimator == null)
+            return;
+
+        PlayUiSfx(SfxCue.ButtonClick);
+        returnConfirmationAnimator.SetTrigger("In");
     }
 
     public void OnMainMenuButtonPressed()
     {
+        if (ballUnlockFeatureFtueBlocking)
+            return;
         ReturnToMainMenu();
     }
 
@@ -1348,58 +1428,29 @@ public class WinLosePopup : SfxBehaviourTirgger
         if (shouldTryBallUnlockFtue)
         {
             // Block Play BEFORE the delay begins.
-            ballUnlockFeatureFtueBlocking = true;
+            SetBallUnlockFeatureFtueBlocking(true);
 
             if (ballUnlockFeatureFtueDelay > 0f)
                 yield return new WaitForSecondsRealtime(ballUnlockFeatureFtueDelay);
 
-            if (BallUnlockFeatureProgress.ShouldShowFtue)
+            var sharedHint = PopupManager.Instance?.SharedTutorialFingerHint;
+            while (settingsPopupInstance != null || (sharedHint != null && sharedHint.IsHintBusy))
+                yield return null;
+
+            if (BallUnlockFeatureProgress.ShouldShowFtue &&
+                ballChoiceMenu != null && ballChoiceMenu.TryBeginBallUnlockFtue(settingsButtonFocusTarget))
             {
-                if (ballChoiceMenu != null &&
-                    ballChoiceMenu.TryGetFirstLockedBall(out BallType availableType))
-                {
-                    Debug.Log(
-                        $"[WinLosePopup] Ball Unlock FTUE opening for {availableType}."
-                    );
+                // The existing Cat button opens the popup. No automatic offer or purchase.
+                while (ballChoiceMenu.IsBallUnlockFocusActive)
+                    yield return null;
 
-                    bool popupOpened =
-                        ShowBallUnlockPopup(
-                            availableType
-                        );
-
-                    if (popupOpened)
-                    {
-                        // The Ball Unlock feature is now being introduced.
-                        // Gradually reveal the Cat card.
-                        ballChoiceMenu?.PlayBallUnlockFeatureReveal();
-
-                        BallUnlockFeatureProgress.MarkFtueShown();
-
-                        unlockOfferPrompt?.MarkAsOffered(
-                            availableType
-                        );
-
-                        Debug.Log(
-                            "[WinLosePopup] Ball Unlock feature FTUE shown. " +
-                            "Cat feature cover fading out."
-                        );
-
-                        yield return new WaitUntil(
-                            () => ballUnlockPopupInstance == null
-                        );
-                    }
-                    else
-                    {
-                        Debug.LogWarning("[WinLosePopup] Ball Unlock FTUE popup failed to open.");
-                    }
-                }
-                else
-                {
-                    Debug.LogWarning("[WinLosePopup] No locked animal found for Ball Unlock FTUE.");
-                }
+                while (ballUnlockPopupInstance != null)
+                    yield return null;
             }
 
-            ballUnlockFeatureFtueBlocking = false;
+            ballChoiceMenu?.CancelBallUnlockFtue();
+
+            SetBallUnlockFeatureFtueBlocking(false);
         }
 
         // --------------------------------
