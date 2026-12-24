@@ -145,7 +145,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!4 &4668456257864712754
 Transform:
   m_ObjectHideFlags: 0
@@ -5969,11 +5969,12 @@ MonoBehaviour:
   prefabLibrary: {fileID: 11400000, guid: 4891aac698ea7414ba3d83685b994d31, type: 2}
   popupContent: {fileID: 2646668544894677346}
   outOfTriesContainer: {fileID: 5472834388542785481}
-  collectFtueDelay: 0.4
   ballUnlockBlockedButtons:
   - {fileID: 6849864308225317443}
   - {fileID: 5708372815928120774}
   - {fileID: 5142117811959618257}
+  returnConfirmationAnimator: {fileID: 0}
+  collectFtueDelay: 0.4
   ballUnlockFeatureFtueDelay: 0.4
   mergeSummaryPanel: {fileID: 1213392798309310528}
   messageText: {fileID: 5012511441031778412}
@@ -6026,6 +6027,7 @@ MonoBehaviour:
   ballChoiceMenu: {fileID: 3597723742083491057}
   heroPanelHolder: {fileID: 1569818210057983609}
   unlockOfferPrompt: {fileID: 5384599997417338552}
+  settingsButtonFocusTarget: {fileID: 0}
   preloadLevelRevealOnStart: 1
   keepRevealInactiveWhenIdle: 1
 --- !u!114 &5384599997417338552
