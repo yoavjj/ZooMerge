@@ -7,6 +7,7 @@ public static class SpaceshipSkinProgress
     private const string KEY_CURRENT_SKIN = "SHIP_CURRENT_SKIN";
     private const string KEY_UNLOCK_PREFIX = "SHIP_UNLOCKED_";
     private const string KEY_UNLOCKED_IDS = "SHIP_UNLOCKED_IDS";
+    private const string KEY_GARAGE_FTUE_SHOWN = "SHIP_GARAGE_FTUE_SHOWN";
     public const string DefaultSkinId = "spaceship_01";
     private const string KEY_PENDING_SKIN_REWARD = "SHIP_PENDING_SKIN_REWARD";
     private const string KEY_REJECTED_PREFIX = "SHIP_REJECTED_";
@@ -79,6 +80,34 @@ public static class SpaceshipSkinProgress
 
             PlayerPrefs.SetString(KEY_CURRENT_SKIN, skinId);
         }
+    }
+
+    // The garage opens when the first additional skin is earned,
+    // even if the player rejects equipping that reward.
+    public static bool HasUnlockedAdditionalSkin
+    {
+        get
+        {
+            foreach (var skin in GetUnlockedSkins())
+            {
+                if (skin.Key != DefaultSkinId && skin.Value)
+                    return true;
+            }
+
+            return false;
+        }
+    }
+
+    public static bool ShouldShowGarageFtue =>
+        PlayerPrefs.GetInt(KEY_GARAGE_FTUE_SHOWN, 0) == 0 && HasUnlockedAdditionalSkin;
+
+    public static void MarkGarageFtueShown()
+    {
+        if (!ShouldShowGarageFtue)
+            return;
+
+        PlayerPrefs.SetInt(KEY_GARAGE_FTUE_SHOWN, 1);
+        PlayerPrefs.Save();
     }
 
     public static bool IsUnlocked(string skinId)
@@ -308,6 +337,8 @@ public static class SpaceshipSkinProgress
 
         // Remove pending allow reject key.
         PlayerPrefs.DeleteKey(KEY_PENDING_SKIN_ALLOW_REJECT);
+
+        PlayerPrefs.DeleteKey(KEY_GARAGE_FTUE_SHOWN);
 
         // Reset selected skin.
         CurrentSkinId = DefaultSkinId;

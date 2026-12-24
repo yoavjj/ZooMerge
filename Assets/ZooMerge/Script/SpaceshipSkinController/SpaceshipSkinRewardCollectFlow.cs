@@ -39,6 +39,10 @@ public class SpaceshipSkinRewardCollectFlow
     private bool isRunning;
     private bool waitingForChoice;
 
+    private const string FirstSkinDialogueId = "Ftue_Text_3";
+    private bool firstSkinDialoguePending;
+    private bool firstSkinDialogueRequested;
+
     private void Awake()
     {
         if (collectButton != null)
@@ -76,6 +80,9 @@ public class SpaceshipSkinRewardCollectFlow
             revealAnimator.CollectReady -=
                 HandleCollectReady;
         }
+
+        firstSkinDialoguePending = false;
+        DismissFirstSkinDialogue();
     }
 
     private void OnDestroy()
@@ -157,6 +164,10 @@ public class SpaceshipSkinRewardCollectFlow
                 skinId
             );
 
+        // Capture before ownership is granted; only the first additional print introduces the feature.
+        firstSkinDialoguePending = !wasAlreadyUnlocked &&
+            !SpaceshipSkinProgress.HasUnlockedAdditionalSkin;
+
         // The reward has been RECEIVED,
         // even if the player rejects equipping it.
         SpaceshipSkinProgress.Unlock(
@@ -209,6 +220,22 @@ public class SpaceshipSkinRewardCollectFlow
                 collectInTrigger
             );
         }
+
+        if (firstSkinDialoguePending)
+        {
+            firstSkinDialoguePending = false;
+            firstSkinDialogueRequested = true;
+            TutorialController.Instance?.PlayTutorialDialogue(FirstSkinDialogueId);
+        }
+    }
+
+    private void DismissFirstSkinDialogue()
+    {
+        if (!firstSkinDialogueRequested)
+            return;
+
+        firstSkinDialogueRequested = false;
+        TutorialController.Instance?.HideTutorialDialogue(FirstSkinDialogueId);
     }
 
     private void HandleCollectPressed()
@@ -221,6 +248,7 @@ public class SpaceshipSkinRewardCollectFlow
 
         waitingForChoice =
             false;
+        DismissFirstSkinDialogue();
 
         SetButtonsInteractable(
             false
@@ -250,6 +278,7 @@ public class SpaceshipSkinRewardCollectFlow
 
         waitingForChoice =
             false;
+        DismissFirstSkinDialogue();
 
         SetButtonsInteractable(
             false
@@ -327,6 +356,8 @@ public class SpaceshipSkinRewardCollectFlow
     {
         isRunning = false;
         waitingForChoice = false;
+        firstSkinDialoguePending = false;
+        DismissFirstSkinDialogue();
 
         SetButtonsInteractable(
             false

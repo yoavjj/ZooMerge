@@ -1,8 +1,9 @@
+using System;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
-public class MobileHorizontalScrollFeel : MonoBehaviour
+public class MobileHorizontalScrollFeel : MonoBehaviour, IBeginDragHandler, IEndDragHandler
 {
     [Header("Scroll")]
     [SerializeField] private ScrollRect scrollRect;
@@ -17,6 +18,21 @@ public class MobileHorizontalScrollFeel : MonoBehaviour
 
     [SerializeField, Range(0f, 1f)]
     private float elasticity = 0.1f;
+
+    public event Action DragStarted;
+    public event Action DragEnded;
+
+    public void OnBeginDrag(PointerEventData eventData)
+    {
+        if (eventData.button == PointerEventData.InputButton.Left)
+            DragStarted?.Invoke();
+    }
+
+    public void OnEndDrag(PointerEventData eventData)
+    {
+        if (eventData.button == PointerEventData.InputButton.Left)
+            DragEnded?.Invoke();
+    }
 
     private void Awake()
     {

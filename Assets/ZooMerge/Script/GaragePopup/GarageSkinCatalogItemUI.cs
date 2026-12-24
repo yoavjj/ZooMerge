@@ -2,6 +2,7 @@ using System;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
+using UnityEngine.Serialization;
 
 public class GarageSkinCatalogItemUI : SfxBehaviourTirgger
 {
@@ -11,11 +12,36 @@ public class GarageSkinCatalogItemUI : SfxBehaviourTirgger
     [SerializeField] private TextMeshProUGUI unlockLevelText;
     [SerializeField] private GameObject lockObject;
 
-    [Header("Locked Visual")]
-    [SerializeField] private Material lockedSpaceshipMaterial;
+    [Header("Carousel Visual")]
+    [SerializeField] private RectTransform cardRect;
+    [SerializeField] private GameObject equippedCheck;
+    [SerializeField] private GameObject normalScrollGlow;
+    [SerializeField] private GameObject equippedScrollGlow;
 
-    private static readonly int BlendProperty =
-        Shader.PropertyToID("_Blend");
+    public RectTransform CardRect => cardRect;
+
+    public void SetCarouselScale(float value)
+    {
+        if (cardRect != null && !Mathf.Approximately(cardRect.localScale.x, value))
+            cardRect.localScale = Vector3.one * value;
+    }
+
+    public void RefreshEquippedState(string equippedSkinId)
+    {
+        bool equipped = SpaceshipSkinProgress.IsUnlocked(SkinId) && SkinId == equippedSkinId;
+        if (equippedCheck != null) equippedCheck.SetActive(equipped);
+        if (normalScrollGlow != null) normalScrollGlow.SetActive(!equipped);
+        if (equippedScrollGlow != null) equippedScrollGlow.SetActive(equipped);
+    }
+
+    [Header("Locked Visual")]
+    [FormerlySerializedAs("lockedSpaceshipMaterial")]
+    [SerializeField] private Material lockedCardMaterial;
+    [Tooltip("Scroll paper, rollers, glow and lock artwork to desaturate with the spaceship.")]
+    [SerializeField] private Image[] lockedCardImages;
+    [SerializeField] private Material lockedLabelMaterial;
+
+    private Material unlockedLabelMaterial;
 
     public string SkinId { get; private set; }
 
@@ -23,6 +49,9 @@ public class GarageSkinCatalogItemUI : SfxBehaviourTirgger
 
     private void Awake()
     {
+        if (unlockLevelText != null)
+            unlockedLabelMaterial = unlockLevelText.fontSharedMaterial;
+
         if (selectButton != null)
             selectButton.onClick.AddListener(HandlePressed);
     }
@@ -60,32 +89,30 @@ public class GarageSkinCatalogItemUI : SfxBehaviourTirgger
         if (lockObject != null)
             lockObject.SetActive(!unlocked);
 
-        // Spaceship visual
+        // All owned cards keep their original colors, regardless of carousel focus.
+        // Locked cards share a single UI material; no per-card instances or texture copies.
+        Material cardMaterial = unlocked ? null : lockedCardMaterial;
         if (spaceshipImage != null)
-        {
-            if (unlocked)
-            {
-                spaceshipImage.material = null;
-            }
-            else
-            {
-                if (lockedSpaceshipMaterial == null)
-                {
-                    Debug.LogWarning(
-                        $"[GarageSkinCatalogItemUI] Locked material missing for {SkinId}"
-                    );
-                }
-                else
-                {
-                    if (lockedSpaceshipMaterial.HasProperty(BlendProperty))
-                        lockedSpaceshipMaterial.SetFloat(BlendProperty, 0f);
+            spaceshipImage.material = cardMaterial;
 
-                    spaceshipImage.material =
-                        lockedSpaceshipMaterial;
-                }
+        if (lockedCardImages != null)
+        {
+            foreach (Image image in lockedCardImages)
+            {
+                if (image != null)
+                    image.material = cardMaterial;
             }
         }
 
+        if (unlockLevelText != null && unlockedLabelMaterial != null)
+        {
+            Material labelMaterial = !unlocked && lockedLabelMaterial != null
+                ? lockedLabelMaterial : unlockedLabelMaterial;
+            if (unlockLevelText.fontSharedMaterial != labelMaterial)
+                unlockLevelText.fontSharedMaterial = labelMaterial;
+        }
+
+        RefreshEquippedState(SpaceshipSkinProgress.CurrentSkinId);
         RefreshUnlockLevelText();
     }
 
@@ -200,19 +227,8 @@ public class GarageSkinCatalogItemUI : SfxBehaviourTirgger
         bool unlocked =
             SpaceshipSkinProgress.IsUnlocked(SkinId);
 
-        if (!unlocked)
-        {
-            PlayUiSfx(
-                SfxCue.ButtonClickNegative
-            );
-
-            return;
-        }
-
-        PlayUiSfx(
-            SfxCue.ButtonClick
-        );
-
+        // A locked print is still a browseable carousel item.
+        PlayUiSfx(unlocked ? SfxCue.ButtonClick : SfxCue.ButtonClickNegative);
         Selected?.Invoke(SkinId);
     }
 }

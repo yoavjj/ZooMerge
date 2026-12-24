@@ -956,6 +956,8 @@ public class TutorialController : MonoBehaviour
     // MAIN MENU TUTORIAL DIALOGUES
     // ============================================================
 
+    internal bool IsDialogueBusy => dialogueView != null && dialogueView.isActiveAndEnabled && !dialogueView.CanPlayExclusive;
+
     public void TryStartMenuDialogue()
     {
         if (!menuDialoguePending || IsActive)

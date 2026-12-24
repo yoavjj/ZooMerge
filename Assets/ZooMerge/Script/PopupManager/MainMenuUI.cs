@@ -78,6 +78,9 @@ public class MainMenuUI : SfxBehaviourTirgger
 
     // Main menu tutorial dialogue
     private bool menuStarted;
+    private bool menuBuilt;
+    private Coroutine garageFtueRoutine;
+    private bool IsGarageFtueActive => PopupNavigationSlider.Instance?.IsGarageFtueActive == true;
     private bool menuExiting;
 
     private BallUnlockPopup ballUnlockPopupInstance;
@@ -126,6 +129,7 @@ public class MainMenuUI : SfxBehaviourTirgger
     {
         TutorialController.TutorialStateChanged +=
             OnTutorialStateChanged;
+        BallEventManager.OnMainMenuPopupOpened += QueueGarageFtue;
 
         if (menuStarted && !menuExiting)
         {
@@ -152,6 +156,13 @@ public class MainMenuUI : SfxBehaviourTirgger
 
     private void OnDisable()
     {
+        BallEventManager.OnMainMenuPopupOpened -= QueueGarageFtue;
+        if (garageFtueRoutine != null)
+        {
+            StopCoroutine(garageFtueRoutine);
+            garageFtueRoutine = null;
+        }
+        PopupNavigationSlider.Instance?.CancelGarageFtue();
         ballChoiceMenu?.CancelBallUnlockFtue();
         if (ballUnlockFeatureFtueRoutine != null)
         {
@@ -378,6 +389,47 @@ public class MainMenuUI : SfxBehaviourTirgger
         InitializeBallUnlockFeatureFtue();
 
         TutorialSkipTransition.SignalSplashMainMenuReady(this);
+        menuBuilt = true;
+        QueueGarageFtue();
+    }
+
+    private void QueueGarageFtue()
+    {
+        if (!menuBuilt || menuExiting || !isActiveAndEnabled ||
+            TutorialController.IsActive || garageFtueRoutine != null ||
+            !SpaceshipSkinProgress.ShouldShowGarageFtue)
+            return;
+
+        garageFtueRoutine = StartCoroutine(ShowGarageFtueWhenReady());
+    }
+
+    private IEnumerator ShowGarageFtueWhenReady()
+    {
+        // Let the Main Menu entrance and other first-time popups finish.
+        yield return new WaitForSecondsRealtime(1.5f);
+        var nav = PopupNavigationSlider.Instance;
+        var hint = PopupManager.Instance?.SharedTutorialFingerHint;
+        while (!menuExiting && nav != null && nav.IsHomeSelected &&
+               SpaceshipSkinProgress.ShouldShowGarageFtue)
+        {
+            if (!playLocked && internetCheckRoutine == null &&
+                collectFtueDelayRoutine == null && collectFtuePopupInstance == null &&
+                ballUnlockFeatureFtueRoutine == null && !ballUnlockFeatureFtueBlocking &&
+                ballUnlockPopupInstance == null && settingsPopupInstance == null &&
+                outOfTriesInstance == null && connectionLostInstance == null &&
+                !roadmapOpenOrSpawning && TutorialController.Instance?.IsDialogueBusy != true &&
+                hint != null && !hint.IsHintBusy)
+            {
+                nav.TryBeginGarageFtue();
+                break;
+            }
+
+            // If the shared hint is missing, don't strand the player.
+            if (hint == null)
+                break;
+            yield return null;
+        }
+        garageFtueRoutine = null;
     }
 
     private void InitializeCoinCooldownFeature()
@@ -522,7 +574,7 @@ public class MainMenuUI : SfxBehaviourTirgger
 
     private void OnPlayPressed()
     {
-        if (playLocked || ballUnlockFeatureFtueBlocking)
+        if (playLocked || ballUnlockFeatureFtueBlocking || IsGarageFtueActive)
             return;
 
         if (internetCheckRoutine != null)
@@ -828,7 +880,7 @@ public class MainMenuUI : SfxBehaviourTirgger
 
     public void ShowSettingsPopup()
     {
-        if (settingsPopupInstance != null || ballUnlockPopupInstance != null)
+        if (settingsPopupInstance != null || ballUnlockPopupInstance != null || IsGarageFtueActive)
             return;
 
         PlayUiSfx(SfxCue.ButtonClick);
@@ -879,7 +931,7 @@ public class MainMenuUI : SfxBehaviourTirgger
 
     public void ShowGalaxyRoadmap()
     {
-        if (ballUnlockFeatureFtueBlocking || roadmapOpenOrSpawning)
+        if (ballUnlockFeatureFtueBlocking || roadmapOpenOrSpawning || IsGarageFtueActive)
             return;
 
         PlayUiSfx(SfxCue.ButtonClick);
@@ -969,6 +1021,9 @@ public class MainMenuUI : SfxBehaviourTirgger
 
     private void HandleUnlockPopupRequested(BallType type)
     {
+        if (IsGarageFtueActive)
+            return;
+
         bool pending = type == BallType.Cat && BallUnlockFeatureProgress.ShouldShowFtue;
         if (ballUnlockFeatureFtueBlocking && (type != BallType.Cat ||
             ballChoiceMenu == null || !ballChoiceMenu.IsBallUnlockFocusActive))

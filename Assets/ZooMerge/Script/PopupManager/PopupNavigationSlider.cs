@@ -32,6 +32,47 @@ public class PopupNavigationSlider : SfxBehaviourTirgger
 
     [Header("Navigation Input")]
     [SerializeField] private GraphicRaycaster navigationRaycaster;
+    [SerializeField] private Canvas navigationCanvas;
+
+    [Header("Garage FTUE")]
+    [SerializeField, Tooltip("Spotlight position relative to the Journey button, in local UI units.")]
+    private Vector2 garageFtueSpotlightOffset = new Vector2(0f, -30f);
+
+    internal bool IsHomeSelected => IsValidIndex(currentIndex) &&
+        tabs[currentIndex].prefabId == MAIN_MENU_POPUP_ID;
+
+    private RectTransform garageFtueTarget;
+    private TutorialFingerHint garageFtueHint;
+
+    internal bool IsGarageFtueActive => garageFtueHint != null &&
+        garageFtueHint.IsRequiredFocusFor(garageFtueTarget);
+
+    internal bool TryBeginGarageFtue()
+    {
+        if (!isActiveAndEnabled || tutorialMode || isSwitching || !IsHomeSelected ||
+            inputBlockOwner != null || !SpaceshipSkinProgress.ShouldShowGarageFtue)
+            return false;
+
+        int index = FindTabIndexByPrefabId(SKIN_GARAGE_POPUP_ID);
+        if (!IsValidIndex(index) || !tabs[index].isAvailable)
+            return false;
+
+        var hint = PopupManager.Instance?.SharedTutorialFingerHint;
+        var target = tabs[index].button;
+        if (hint == null || target == null || !hint.TryShowRequiredFocus(target, navigationCanvas, fromAbove: true, visualOffset: garageFtueSpotlightOffset))
+            return false;
+
+        garageFtueHint = hint;
+        garageFtueTarget = target;
+        return true;
+    }
+
+    internal void CancelGarageFtue()
+    {
+        garageFtueHint?.HideRequiredFocus(garageFtueTarget);
+        garageFtueHint = null;
+        garageFtueTarget = null;
+    }
     private UnityEngine.Object inputBlockOwner;
     private bool previousRaycasterEnabled;
 
@@ -130,6 +171,7 @@ public class PopupNavigationSlider : SfxBehaviourTirgger
 
     private const string MAIN_MENU_POPUP_ID = "MainMenuPopup";
     private const string GALAXY_ROADMAP_POPUP_ID = "GalaxyRoadmapPopup_Menu";
+    private const string SKIN_GARAGE_POPUP_ID = "SkinGaragePopup";
 
     private Popup_GalaxyRoadmap currentRoadmap;
 
@@ -160,6 +202,7 @@ public class PopupNavigationSlider : SfxBehaviourTirgger
     {
         TutorialController.TutorialStateChanged -=
             HandleTutorialStateChanged;
+        CancelGarageFtue();
     }
 
     private IEnumerator Start()
@@ -409,9 +452,14 @@ public class PopupNavigationSlider : SfxBehaviourTirgger
 
     public void SelectPopupIndex(int index)
     {
-        // Every bottom tab, including unavailable tabs, uses this entry point.
-        if (tutorialMode || inputBlockOwner != null ||
-            PopupManager.Instance?.SharedTutorialFingerHint?.IsRequiredFocusActive == true)
+        // Only the highlighted Journey tab may navigate during its mandatory hint.
+        if (tutorialMode || inputBlockOwner != null)
+            return;
+
+        var hint = PopupManager.Instance?.SharedTutorialFingerHint;
+        if (hint != null && hint.IsRequiredFocusActive &&
+            (!IsValidIndex(index) || !IsGarageFtueActive ||
+             tabs[index].button != garageFtueTarget || !hint.IsRequiredFocusReady))
             return;
 
         if (isSwitching)
@@ -427,7 +475,9 @@ public class PopupNavigationSlider : SfxBehaviourTirgger
 
         PopupTab tab = tabs[index];
 
-        if (!tab.isAvailable)
+        if (!tab.isAvailable ||
+            (tab.prefabId == SKIN_GARAGE_POPUP_ID &&
+             !SpaceshipSkinProgress.HasUnlockedAdditionalSkin))
         {
             ShowPopupMessage(tab.unavailableMessage);
             return;
@@ -506,6 +556,11 @@ public class PopupNavigationSlider : SfxBehaviourTirgger
             isSwitching = false;
             yield break;
         }
+
+        // Keep the hint armed if creating the popup failed. Otherwise fade it
+        // out while the existing navigation slide runs.
+        if (IsGarageFtueActive && tabs[nextIndex].button == garageFtueTarget)
+            garageFtueHint.DismissRequiredFocus(garageFtueTarget);
 
         float slideDistance = GetSlideDistance();
 
@@ -692,10 +747,15 @@ public class PopupNavigationSlider : SfxBehaviourTirgger
         {
             BallEventManager.RaiseMainMenuPopupOpened();
         }
+        else if (tabs[index].prefabId == SKIN_GARAGE_POPUP_ID)
+        {
+            SpaceshipSkinProgress.MarkGarageFtueShown();
+        }
     }
 
     public void DestroyOtherTabPopups()
     {
+        CancelGarageFtue();
         if (popupRoutine != null)
         {
             StopCoroutine(popupRoutine);

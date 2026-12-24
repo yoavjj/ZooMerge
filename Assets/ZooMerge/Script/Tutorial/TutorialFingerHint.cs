@@ -50,7 +50,7 @@ public class TutorialFingerHint : MonoBehaviour, ICanvasRaycastFilter
     [SerializeField, Min(0f), Tooltip("Image height in canvas units. Zero keeps the authored height.")]
     private float claimHeight = 600f;
 
-    [Header("Required Card Focus")]
+    [Header("Required Focus")]
     [SerializeField, Min(0f)] private float requiredFocusWidth = 450f;
     [SerializeField, Min(0f)] private float requiredFocusHeight = 450f;
     [SerializeField] private Vector2 requiredFocusOffset = new Vector2(-45f, -30f);
@@ -61,6 +61,10 @@ public class TutorialFingerHint : MonoBehaviour, ICanvasRaycastFilter
     [SerializeField, Min(0f)] private float requiredFingerEntryDelay = 0.10f;
     [SerializeField, Min(0f)] private float requiredFingerFadeInDuration = 0.50f;
     [SerializeField, Range(0f, 1f)] private float requiredFingerStartScale = 0.72f;
+
+    [Header("Required Focus From Above")]
+    [SerializeField] private Vector2 requiredFocusAboveOffset = new Vector2(-45f, 30f);
+    [SerializeField] private float requiredFocusAboveRotation = -90f;
 
     [Header("Pointing Spotlight")]
     [SerializeField] private Image pointingSpotlight;
@@ -106,6 +110,8 @@ public class TutorialFingerHint : MonoBehaviour, ICanvasRaycastFilter
     private Coroutine hideRoutine;
 
     private Vector3 baseScale;
+    private Quaternion baseFingerRotation;
+    private bool requiredFocusFromAbove;
     private Vector3 baseLocalPosition;
     private RectTransform fingerImageRect;
     private Vector2 authoredImageSizeDelta;
@@ -123,6 +129,7 @@ public class TutorialFingerHint : MonoBehaviour, ICanvasRaycastFilter
     private bool requiredFocusActive;
     private RectTransform requiredFocusTarget;
     private RectTransform requiredFocusVisualTarget;
+    private Vector2 requiredFocusVisualOffset;
     private RectTransform requiredFocusAllowedTarget;
     private GameObject requiredFocusModal;
     private bool requiredFocusSuspended;
@@ -165,16 +172,18 @@ public class TutorialFingerHint : MonoBehaviour, ICanvasRaycastFilter
                    screenPoint, requiredFocusCamera);
     }
 
-    internal bool TryShowRequiredFocus(RectTransform target, Canvas source, float cardTransitionDuration = 0f, RectTransform visualTarget = null, RectTransform allowedTarget = null)
+    internal bool TryShowRequiredFocus(RectTransform target, Canvas source, float cardTransitionDuration = 0f, RectTransform visualTarget = null, RectTransform allowedTarget = null, bool fromAbove = false, Vector2 visualOffset = default)
     {
         if (IsHintBusy || pointingSpotlight == null ||
             !TryGetPointingCameras(source, out Camera sourceCamera, out _))
             return false;
 
         requiredFocusVisualTarget = visualTarget != null ? visualTarget : target;
+        requiredFocusVisualOffset = visualOffset;
         if (!TryShowFocusInternal(target, source, 0f, true))
         {
             requiredFocusVisualTarget = null;
+            requiredFocusVisualOffset = Vector2.zero;
             return false;
         }
 
@@ -183,6 +192,7 @@ public class TutorialFingerHint : MonoBehaviour, ICanvasRaycastFilter
         requiredFocusCamera = sourceCamera;
         previousSpotlightRaycastTarget = pointingSpotlight.raycastTarget;
         requiredFocusActive = true;
+        requiredFocusFromAbove = fromAbove;
         previousFocusSiblingIndex = transform.GetSiblingIndex();
         transform.SetAsLastSibling();
 
@@ -199,7 +209,7 @@ public class TutorialFingerHint : MonoBehaviour, ICanvasRaycastFilter
             cardTransitionDuration + 0.05f);
 
         if (!TryPointAtFocus(target, source, requiredFocusWidth, requiredFocusHeight,
-                default, requiredFocusOffset))
+                default, fromAbove ? requiredFocusAboveOffset : requiredFocusOffset))
         {
             HideFocus();
             return false;
@@ -243,14 +253,22 @@ public class TutorialFingerHint : MonoBehaviour, ICanvasRaycastFilter
             HideFocus();
     }
 
+    internal void DismissRequiredFocus(RectTransform target)
+    {
+        if (IsRequiredFocusFor(target))
+            pointingDismissRequested = true;
+    }
+
     private void ReleaseRequiredFocus()
     {
         if (!requiredFocusActive)
             return;
 
         requiredFocusActive = false;
+        requiredFocusFromAbove = false;
         requiredFocusTarget = null;
         requiredFocusVisualTarget = null;
+        requiredFocusVisualOffset = Vector2.zero;
         requiredFocusAllowedTarget = null;
         requiredFocusModal = null;
         requiredFocusSuspended = false;
@@ -281,6 +299,7 @@ public class TutorialFingerHint : MonoBehaviour, ICanvasRaycastFilter
             return;
 
         baseScale = fingerRoot.localScale;
+        baseFingerRotation = fingerRoot.localRotation;
         baseLocalPosition = fingerRoot.localPosition;
 
         if (fingerImage != null)
@@ -426,6 +445,9 @@ public class TutorialFingerHint : MonoBehaviour, ICanvasRaycastFilter
         ApplyFingerArt(defaultFingerIndex);
         ApplyImageLayout(width, height, authoredImageY);
 
+        fingerRoot.localRotation = requiredFocusFromAbove
+            ? baseFingerRotation * Quaternion.Euler(0f, 0f, requiredFocusAboveRotation)
+            : baseFingerRotation;
         fingerRoot.localScale = baseScale;
         Vector3 tipOffset = GetFingertipOffset();
         fingerRoot.localScale = Vector3.zero;
@@ -575,7 +597,9 @@ public class TutorialFingerHint : MonoBehaviour, ICanvasRaycastFilter
             Vector2 reachSize = waveFootprint == Vector2.zero ? rect.size : waveFootprint;
             Vector3 targetPoint = target.TransformPoint(new Vector3(
                 rect.xMin + reachSize.x * Mathf.Lerp(-0.16f, 0.18f, reach),
-                rect.yMin + reachSize.y * Mathf.Lerp(0.02f, 0.36f, reach), 0f));
+                required && requiredFocusFromAbove
+                    ? rect.yMax - reachSize.y * Mathf.Lerp(0.02f, 0.36f, reach)
+                    : rect.yMin + reachSize.y * Mathf.Lerp(0.02f, 0.36f, reach), 0f));
             Vector2 screenPoint = RectTransformUtility.WorldToScreenPoint(sourceCamera, targetPoint);
 
             if (RectTransformUtility.ScreenPointToLocalPointInRectangle(movementRoot, screenPoint, hintCamera, out Vector2 position))
@@ -621,7 +645,8 @@ public class TutorialFingerHint : MonoBehaviour, ICanvasRaycastFilter
         }
 
         // An accepted claim can hide its button before the next frame. Still play the exit.
-        if (drivesSpotlight && (pointingDismissRequested || (target != null && target.gameObject.activeInHierarchy)))
+        if ((required && pointingDismissRequested) ||
+            (drivesSpotlight && (pointingDismissRequested || (target != null && target.gameObject.activeInHierarchy))))
             yield return HideRoutine();
         else
         {
@@ -637,6 +662,10 @@ public class TutorialFingerHint : MonoBehaviour, ICanvasRaycastFilter
     {
         if (spotlightRect == null)
             return;
+
+        // Optional local-space visual adjustment; the required button's input bounds stay unchanged.
+        if (required)
+            targetRect.position += requiredFocusVisualOffset;
 
         Rect dimRect = spotlightRect.rect;
         Matrix4x4 targetMatrix = target.localToWorldMatrix;
@@ -754,6 +783,7 @@ public class TutorialFingerHint : MonoBehaviour, ICanvasRaycastFilter
         }
 
         pointingAtFocus = false;
+        fingerRoot.localRotation = baseFingerRotation;
         pointingTarget = null;
         pointingDismissRequested = false;
         fingerImage.raycastTarget = previousRaycastTarget;
