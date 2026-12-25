@@ -32,6 +32,22 @@ public class IAPManager : MonoBehaviour
     private Coroutine purchaseTimeoutRoutine;
     private string waitingForProductId;
 
+    [Header("Shared Purchase Loading")]
+    [SerializeField] private CanvasGroup purchaseLoadingPrefab;
+    [SerializeField, Min(0f)] private float purchaseLoadingFadeIn = 0.18f;
+    [SerializeField, Min(0f)] private float purchaseLoadingFadeOut = 0.16f;
+    [SerializeField, Min(0f)] private float purchaseLoadingMinimumDuration = 1f;
+
+    private CanvasGroup purchaseLoadingInstance;
+    private Coroutine purchaseLoadingRoutine;
+    private Coroutine purchaseResultRoutine;
+    private IAPPurchaseResult pendingPresentationResult;
+    private float purchaseLoadingStartedAt;
+    private UnityEngine.Object purchasePreflightOwner;
+    private string activePurchaseProductId;
+
+    public bool HasSharedPurchaseLoading => purchaseLoadingPrefab != null;
+
     public bool IsReady { get; private set; }
 
     public event Action Ready;
@@ -70,6 +86,25 @@ public class IAPManager : MonoBehaviour
             purchaseTimeoutRoutine =
                 null;
         }
+
+        if (purchaseLoadingRoutine != null)
+        {
+            StopCoroutine(purchaseLoadingRoutine);
+            purchaseLoadingRoutine = null;
+        }
+
+        if (purchaseResultRoutine != null)
+        {
+            StopCoroutine(purchaseResultRoutine);
+            purchaseResultRoutine = null;
+        }
+
+        if (purchaseLoadingInstance != null)
+            Destroy(purchaseLoadingInstance.gameObject);
+
+        purchaseLoadingInstance = null;
+        purchasePreflightOwner = null;
+        activePurchaseProductId = null;
 
         UnsubscribeStoreEvents();
 
@@ -278,7 +313,7 @@ $"Products: {catalog.allProducts.Count}"
             $"Order: {order}"
         );
 
-        PurchaseCompleted?.Invoke(
+        PublishPurchaseResult(
             IAPPurchaseResult.Failed(
                 productId,
                 IAPPurchaseFailureReason.PurchaseFailed,
@@ -309,7 +344,7 @@ $"Products: {catalog.allProducts.Count}"
             $"Order: {order}"
         );
 
-        PurchaseCompleted?.Invoke(
+        PublishPurchaseResult(
             IAPPurchaseResult.Failed(
                 productId,
                 IAPPurchaseFailureReason.PurchaseDeferred,
@@ -331,6 +366,14 @@ $"Products: {catalog.allProducts.Count}"
             $"[IAPManager] Store disconnected: " +
             $"{failure.Message}"
         );
+
+        if (!string.IsNullOrEmpty(activePurchaseProductId))
+        {
+            PublishPurchaseResult(IAPPurchaseResult.Failed(
+                activePurchaseProductId,
+                IAPPurchaseFailureReason.StoreUnavailable,
+                "Store disconnected. Please try again."));
+        }
     }
 
     private void HandleProductsFetched(
@@ -419,7 +462,7 @@ $"Products: {catalog.allProducts.Count}"
     {
         if (!IsReady)
         {
-            PurchaseCompleted?.Invoke(
+            PublishPurchaseResult(
                 IAPPurchaseResult.Failed(
                     string.Empty,
                     IAPPurchaseFailureReason.NotInitialized,
@@ -441,7 +484,7 @@ $"Products: {catalog.allProducts.Count}"
                 definition.iapProductId
             ))
         {
-            PurchaseCompleted?.Invoke(
+            PublishPurchaseResult(
                 IAPPurchaseResult.Failed(
                     definition?.iapProductId,
                     IAPPurchaseFailureReason.ProductNotFound,
@@ -461,7 +504,7 @@ $"Products: {catalog.allProducts.Count}"
     {
         if (!IsReady)
         {
-            PurchaseCompleted?.Invoke(
+            PublishPurchaseResult(
                 IAPPurchaseResult.Failed(
                     string.Empty,
                     IAPPurchaseFailureReason.NotInitialized,
@@ -476,7 +519,7 @@ $"Products: {catalog.allProducts.Count}"
 
         if (definition == null || string.IsNullOrWhiteSpace(definition.productId))
         {
-            PurchaseCompleted?.Invoke(
+            PublishPurchaseResult(
                 IAPPurchaseResult.Failed(
                     string.Empty,
                     IAPPurchaseFailureReason.ProductNotFound,
@@ -503,15 +546,17 @@ $"Products: {catalog.allProducts.Count}"
     private void BeginStorePurchase(
         string productId)
     {
+        if (!string.IsNullOrEmpty(activePurchaseProductId))
+        {
+            Debug.LogWarning("[IAPManager] A purchase is already in progress.");
+            return;
+        }
+
 #if UNITY_EDITOR
         if (simulatePurchasesInEditor)
         {
-            StartCoroutine(
-                SimulatePurchaseRoutine(
-                    productId
-                )
-            );
-
+            BeginPurchaseVisual(productId);
+            StartCoroutine(SimulatePurchaseRoutine(productId));
             return;
         }
 #endif
@@ -521,7 +566,7 @@ $"Products: {catalog.allProducts.Count}"
                 productId,
                 out Product product))
         {
-            PurchaseCompleted?.Invoke(
+            PublishPurchaseResult(
                 IAPPurchaseResult.Failed(
                     productId,
                     IAPPurchaseFailureReason.ProductNotFound,
@@ -544,13 +589,192 @@ $"Products: {catalog.allProducts.Count}"
             $"Available = {product.availableToPurchase}"
         );
 
-        storeController.PurchaseProduct(
-            product
-        );
+        BeginPurchaseVisual(productId);
+        // Arm before invoking the store: a synchronous failure must also stop the timer.
+        StartPurchaseTimeout(productId);
 
-        StartPurchaseTimeout(
-            productId
-        );
+        try
+        {
+            storeController.PurchaseProduct(product);
+        }
+        catch (Exception exception)
+        {
+            Debug.LogWarning($"[IAPManager] Could not start purchase: {exception.Message}");
+            PublishPurchaseResult(IAPPurchaseResult.Failed(
+                productId,
+                IAPPurchaseFailureReason.PurchaseFailed,
+                "Could not start purchase. Please try again."));
+        }
+    }
+
+    // A single overlay covers both purchase entry points, including the connection check.
+    // The caller owns only its preflight; once StoreKit/Billing starts, this manager owns it.
+    public void BeginPurchasePreflight(UnityEngine.Object owner)
+    {
+        if (owner == null || purchaseLoadingPrefab == null ||
+            !string.IsNullOrEmpty(activePurchaseProductId) ||
+            (purchasePreflightOwner != null && purchasePreflightOwner != owner))
+            return;
+
+        purchasePreflightOwner = owner;
+        ShowPurchaseLoading();
+    }
+
+    public void EndPurchasePreflight(UnityEngine.Object owner)
+    {
+        if (purchasePreflightOwner != owner)
+            return;
+
+        purchasePreflightOwner = null;
+        if (string.IsNullOrEmpty(activePurchaseProductId))
+            HidePurchaseLoading();
+    }
+
+    private void BeginPurchaseVisual(string productId)
+    {
+        activePurchaseProductId = productId;
+        purchasePreflightOwner = null;
+        ShowPurchaseLoading();
+    }
+
+    private void ShowPurchaseLoading()
+    {
+        if (purchaseLoadingPrefab == null)
+            return;
+
+        if (purchaseLoadingRoutine != null)
+        {
+            StopCoroutine(purchaseLoadingRoutine);
+            purchaseLoadingRoutine = null;
+        }
+
+        if (purchaseLoadingInstance == null || !purchaseLoadingInstance.blocksRaycasts)
+            purchaseLoadingStartedAt = Time.unscaledTime;
+
+        if (purchaseLoadingInstance == null)
+        {
+            purchaseLoadingInstance = Instantiate(purchaseLoadingPrefab);
+            DontDestroyOnLoad(purchaseLoadingInstance.gameObject);
+            purchaseLoadingInstance.alpha = 0f;
+        }
+
+        // Block immediately, even during the first transparent frame.
+        purchaseLoadingInstance.blocksRaycasts = true;
+        purchaseLoadingInstance.interactable = true;
+        purchaseLoadingRoutine = StartCoroutine(FadePurchaseLoading(1f, purchaseLoadingFadeIn, false));
+    }
+
+    private void HidePurchaseLoading()
+    {
+        if (purchaseLoadingInstance == null)
+            return;
+
+        if (purchaseLoadingRoutine != null)
+        {
+            StopCoroutine(purchaseLoadingRoutine);
+            purchaseLoadingRoutine = null;
+        }
+
+        // The underlying result/connection popup is usable immediately.
+        purchaseLoadingInstance.blocksRaycasts = false;
+        purchaseLoadingInstance.interactable = false;
+        purchaseLoadingRoutine = StartCoroutine(FadePurchaseLoading(0f, purchaseLoadingFadeOut, true));
+    }
+
+    private IEnumerator FadePurchaseLoading(float targetAlpha, float duration, bool destroyAtEnd)
+    {
+        CanvasGroup instance = purchaseLoadingInstance;
+        float from = instance.alpha;
+        float elapsed = 0f;
+
+        while (elapsed < duration && instance != null)
+        {
+            elapsed += Time.unscaledDeltaTime;
+            float t = Mathf.Clamp01(elapsed / Mathf.Max(0.001f, duration));
+            instance.alpha = Mathf.Lerp(from, targetAlpha, Mathf.SmoothStep(0f, 1f, t));
+            yield return null;
+        }
+
+        if (instance != null)
+        {
+            instance.alpha = targetAlpha;
+            if (destroyAtEnd)
+            {
+                instance.blocksRaycasts = false;
+                instance.interactable = false;
+                Destroy(instance.gameObject);
+            }
+        }
+
+        if (destroyAtEnd && purchaseLoadingInstance == instance)
+            purchaseLoadingInstance = null;
+
+        purchaseLoadingRoutine = null;
+    }
+
+    private void PublishPurchaseResult(IAPPurchaseResult result)
+    {
+        // Some native failures have no cart/product ID. Route them to the transaction
+        // currently waiting so both the correct popup and overlay can recover.
+        if (!string.IsNullOrEmpty(activePurchaseProductId))
+        {
+            if (!result.Success && string.IsNullOrEmpty(result.ProductId))
+            {
+                result = IAPPurchaseResult.Failed(
+                    activePurchaseProductId, result.FailureReason, result.Message);
+            }
+
+            if (string.Equals(activePurchaseProductId, result.ProductId, StringComparison.Ordinal))
+            {
+                // Stop the transaction timer now. Only presentation waits;
+                // fulfillment and store confirmation have already happened.
+                StopPurchaseTimeout(activePurchaseProductId);
+                if (purchaseResultRoutine != null)
+                {
+                    // A late successful store result takes precedence over a
+                    // failure that is still waiting to be presented.
+                    if (result.Success && !pendingPresentationResult.Success)
+                        pendingPresentationResult = result;
+                    return;
+                }
+
+                if (purchaseLoadingInstance != null)
+                {
+                    pendingPresentationResult = result;
+                    purchaseResultRoutine = StartCoroutine(PresentPurchaseResult());
+                    return;
+                }
+                activePurchaseProductId = null;
+            }
+        }
+
+        PurchaseCompleted?.Invoke(result);
+    }
+
+    private IEnumerator PresentPurchaseResult()
+    {
+        // Keep the blocker and the looping Spine visible for at least the
+        // configured time, even on a very fast store response.
+        yield return null;
+        float earliestExit = purchaseLoadingStartedAt + purchaseLoadingMinimumDuration;
+        while (purchaseLoadingInstance != null && Time.unscaledTime < earliestExit)
+            yield return null;
+
+        if (purchaseLoadingRoutine != null)
+        {
+            StopCoroutine(purchaseLoadingRoutine);
+            purchaseLoadingRoutine = null;
+        }
+
+        // Do not overlap the successful message with the loader's fade.
+        // The overlay blocks taps until the final transparent frame.
+        if (purchaseLoadingInstance != null)
+            yield return FadePurchaseLoading(0f, purchaseLoadingFadeOut, true);
+
+        IAPPurchaseResult result = pendingPresentationResult;
+        activePurchaseProductId = null;
+        purchaseResultRoutine = null;
+        PurchaseCompleted?.Invoke(result);
     }
 
     private void StartPurchaseTimeout(
@@ -599,7 +823,7 @@ $"Products: {catalog.allProducts.Count}"
             $"{purchaseTimeoutSeconds} seconds: {productId}"
         );
 
-        PurchaseCompleted?.Invoke(
+        PublishPurchaseResult(
             IAPPurchaseResult.Failed(
                 productId,
                 IAPPurchaseFailureReason.PurchaseFailed,
@@ -678,7 +902,7 @@ $"Products: {catalog.allProducts.Count}"
 
         Debug.LogError($"[IAPManager] No fulfillment definition found for product '{productId}'.");
 
-        PurchaseCompleted?.Invoke(
+        PublishPurchaseResult(
             IAPPurchaseResult.Failed(
                 productId,
                 IAPPurchaseFailureReason.ProductNotFound,
@@ -699,7 +923,7 @@ $"Products: {catalog.allProducts.Count}"
         {
             Debug.LogError($"[IAPManager] Could not fulfill {productId}: {reason}");
 
-            PurchaseCompleted?.Invoke(
+            PublishPurchaseResult(
                 IAPPurchaseResult.Failed(
                     productId,
                     IAPPurchaseFailureReason.FulfillmentFailed,
@@ -721,7 +945,7 @@ $"Products: {catalog.allProducts.Count}"
 
         storeController.ConfirmPurchase(order);
 
-        PurchaseCompleted?.Invoke(IAPPurchaseResult.Succeeded(productId));
+        PublishPurchaseResult(IAPPurchaseResult.Succeeded(productId));
     }
 
     private void FulfillBallUnlockPurchase(
@@ -732,7 +956,7 @@ $"Products: {catalog.allProducts.Count}"
 
         if (unlockManager == null)
         {
-            PurchaseCompleted?.Invoke(
+            PublishPurchaseResult(
                 IAPPurchaseResult.Failed(
                     productId,
                     IAPPurchaseFailureReason.FulfillmentFailed,
@@ -753,7 +977,7 @@ $"Products: {catalog.allProducts.Count}"
         {
             Debug.LogError($"[IAPManager] Could not fulfill {productId}: {reason}");
 
-            PurchaseCompleted?.Invoke(
+            PublishPurchaseResult(
                 IAPPurchaseResult.Failed(
                     productId,
                     IAPPurchaseFailureReason.FulfillmentFailed,
@@ -772,7 +996,7 @@ $"Products: {catalog.allProducts.Count}"
 
         storeController.ConfirmPurchase(order);
 
-        PurchaseCompleted?.Invoke(IAPPurchaseResult.Succeeded(productId));
+        PublishPurchaseResult(IAPPurchaseResult.Succeeded(productId));
     }
 
     private bool TryFulfillGenericIap(
@@ -851,7 +1075,7 @@ $"Products: {catalog.allProducts.Count}"
 
         if (simulatedPurchaseShouldFail)
         {
-            PurchaseCompleted?.Invoke(
+            PublishPurchaseResult(
                 IAPPurchaseResult.Failed(
                     productId,
                     IAPPurchaseFailureReason.PurchaseFailed,
@@ -870,7 +1094,7 @@ $"Products: {catalog.allProducts.Count}"
 
             if (!granted)
             {
-                PurchaseCompleted?.Invoke(
+                PublishPurchaseResult(
                     IAPPurchaseResult.Failed(
                         productId,
                         IAPPurchaseFailureReason.FulfillmentFailed,
@@ -883,7 +1107,7 @@ $"Products: {catalog.allProducts.Count}"
 
             Debug.Log($"[IAPManager] Simulated generic purchase: {reason}");
 
-            PurchaseCompleted?.Invoke(IAPPurchaseResult.Succeeded(productId));
+            PublishPurchaseResult(IAPPurchaseResult.Succeeded(productId));
             yield break;
         }
 
@@ -898,7 +1122,7 @@ $"Products: {catalog.allProducts.Count}"
 
             if (unlockManager == null)
             {
-                PurchaseCompleted?.Invoke(
+                PublishPurchaseResult(
                     IAPPurchaseResult.Failed(
                         productId,
                         IAPPurchaseFailureReason.FulfillmentFailed,
@@ -917,7 +1141,7 @@ $"Products: {catalog.allProducts.Count}"
 
             if (!granted)
             {
-                PurchaseCompleted?.Invoke(
+                PublishPurchaseResult(
                     IAPPurchaseResult.Failed(
                         productId,
                         IAPPurchaseFailureReason.FulfillmentFailed,
@@ -930,11 +1154,11 @@ $"Products: {catalog.allProducts.Count}"
 
             Debug.Log($"[IAPManager] Simulated purchase granted {unlockedType}.");
 
-            PurchaseCompleted?.Invoke(IAPPurchaseResult.Succeeded(productId));
+            PublishPurchaseResult(IAPPurchaseResult.Succeeded(productId));
             yield break;
         }
 
-        PurchaseCompleted?.Invoke(
+        PublishPurchaseResult(
             IAPPurchaseResult.Failed(
                 productId,
                 IAPPurchaseFailureReason.ProductNotFound,

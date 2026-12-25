@@ -72,6 +72,7 @@ public class OutOfTriesPopup : SfxBehaviourTirgger
         {
             IAPManager.Instance.PurchaseCompleted -= HandleIapPurchaseCompleted;
             IAPManager.Instance.Ready -= HandleIapReady;
+            IAPManager.Instance.EndPurchasePreflight(this);
         }
 
         if (connectionActionRoutine != null)
@@ -83,9 +84,7 @@ public class OutOfTriesPopup : SfxBehaviourTirgger
 
     public void BuyThreeRetriesWithIap()
     {
-        RunWhenConnected(
-            ContinueBuyThreeRetriesWithIap
-        );
+        RunWhenConnected(ContinueBuyThreeRetriesWithIap, showPurchaseLoading: true);
     }
 
     private void ContinueBuyThreeRetriesWithIap()
@@ -593,21 +592,20 @@ public class OutOfTriesPopup : SfxBehaviourTirgger
     }
 
     private void RunWhenConnected(
-    Action connectedAction)
+        Action connectedAction, bool showPurchaseLoading = false)
     {
         if (connectionActionRoutine != null)
             return;
 
-        connectionActionRoutine =
-            StartCoroutine(
-                CheckInternetThenRun(
-                    connectedAction
-                )
-            );
+        if (showPurchaseLoading)
+            IAPManager.Instance?.BeginPurchasePreflight(this);
+
+        connectionActionRoutine = StartCoroutine(
+            CheckInternetThenRun(connectedAction, showPurchaseLoading));
     }
 
     private IEnumerator CheckInternetThenRun(
-        Action connectedAction)
+        Action connectedAction, bool showPurchaseLoading)
     {
         bool connected = false;
 
@@ -617,6 +615,9 @@ public class OutOfTriesPopup : SfxBehaviourTirgger
 
         if (!connected)
         {
+            if (showPurchaseLoading)
+                IAPManager.Instance?.EndPurchasePreflight(this);
+
             Debug.LogWarning(
                 "[OutOfTriesPopup] No internet connection."
             );
@@ -646,6 +647,14 @@ public class OutOfTriesPopup : SfxBehaviourTirgger
 
         connectionActionRoutine = null;
 
-        connectedAction?.Invoke();
+        try
+        {
+            connectedAction?.Invoke();
+        }
+        finally
+        {
+            if (showPurchaseLoading)
+                IAPManager.Instance?.EndPurchasePreflight(this);
+        }
     }
 }

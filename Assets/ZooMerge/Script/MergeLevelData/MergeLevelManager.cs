@@ -49,17 +49,20 @@ public static class MergeLevelManager
     }
 
     public static int GetBallUnlockFeatureUnlockLevelNumber()
+        => GetBallUnlockFeatureUnlockLevelNumber(data);
+
+    internal static int GetBallUnlockFeatureUnlockLevelNumber(MergeLevelData config)
     {
-        if (data == null || data.galaxies == null)
+        if (config == null || config.galaxies == null)
             return -1;
 
         int globalLevelNumber = 0;
 
-        for (int g = 0; g < data.galaxies.Count; g++)
+        for (int g = 0; g < config.galaxies.Count; g++)
         {
-            GalaxyData galaxy = data.galaxies[g];
+            GalaxyData galaxy = config.galaxies[g];
 
-            if (galaxy.levels == null)
+            if (galaxy == null || galaxy.levels == null)
                 continue;
 
             for (int l = 0; l < galaxy.levels.Count; l++)
@@ -77,6 +80,42 @@ public static class MergeLevelManager
         }
 
         return -1;
+    }
+
+    // Debug refresh changes configuration only, not saved progression, reward state
+    // or current enemy. Reject incompatible snapshots instead of silently clamping.
+    internal static bool CanPreserveProgress(MergeLevelData refreshed)
+    {
+        return data != null && data.galaxies != null && data.galaxies.Count > 0 &&
+            ContainsPosition(refreshed, CurrentGalaxyId, currentLevelIndex, currentEnemyIndex) &&
+            ContainsPosition(refreshed, PlayerProgress.LastGalaxyId,
+                PlayerProgress.LastLevelInGalaxy - 1, PlayerProgress.LastEnemyIndex);
+    }
+
+    private static bool ContainsPosition(MergeLevelData config, int galaxyId, int levelIndex, int enemyIndex)
+    {
+        if (config == null || config.galaxies == null)
+            return false;
+        var galaxy = config.galaxies.Find(g => g != null && g.galaxyId == galaxyId);
+        if (galaxy == null || galaxy.levels == null || levelIndex < 0 || levelIndex >= galaxy.levels.Count)
+            return false;
+        var level = galaxy.levels[levelIndex];
+        return level != null && level.enemy_data != null &&
+            enemyIndex >= 0 && enemyIndex < level.enemy_data.Count;
+    }
+
+    internal static bool TryRefreshDataPreservingProgress(MergeLevelData refreshed)
+    {
+        if (hasPendingProgress || LevelCompletePending || !CanPreserveProgress(refreshed))
+            return false;
+
+        int galaxyId = CurrentGalaxyId;
+        int galaxyIndex = refreshed.galaxies.FindIndex(g => g != null && g.galaxyId == galaxyId);
+        data = refreshed;
+        currentGalaxyIndex = galaxyIndex;
+        // The existing row and enemy indices remain untouched.
+        RaiseLevelChanged();
+        return true;
     }
 
     public static void SetProgress(int galaxyId, int levelInGalaxy, int enemyIndex)

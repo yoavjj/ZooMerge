@@ -301,10 +301,11 @@ MonoBehaviour:
   ballSet: {fileID: 11400000, guid: b8da19f47f5e74b9d81a2e2d9019beff, type: 2}
   animalCardContainer: {fileID: 3299416475019656652}
   animalCardPrefab: {fileID: 8887716754567371492, guid: c6edf957d6f624323913783ecdc753b5, type: 3}
+  catUnlockIntroPrefab: {fileID: 990100000000000003, guid: 865562b0e7cf43599d23ad67fd93c6e9, type: 3}
   requirementsContainer: {fileID: 5085520256102627791}
   requirementItemPrefab: {fileID: 500250478232344145, guid: 0097e80e70d194d8280a9812d59b2116, type: 3}
-  coinRequirementContainer: {fileID: 0}
-  coinIcon: {fileID: -938020959, guid: 37231eba180cb47a28400b8086acb727, type: 3}
+  coinRequirementItem: {fileID: 9094339281612954401}
+  coinIcon: {fileID: 6698470227976054157, guid: 882520f8f4c864a25adccb058ec51feb, type: 3}
   coinPurchaseButton: {fileID: 7214753189759061225}
   iapPurchaseButton: {fileID: 581846017790866057}
   iapPriceText: {fileID: 8343245770966600838}
@@ -315,7 +316,8 @@ MonoBehaviour:
   readyTrigger: Ready
   coinPurchaseVisualController: {fileID: 4242624452862771333}
   purchaseSuccessMessage: Purchase successful!
-  purchaseSuccessDelay: 0.5
+  purchaseSuccessDelay: 1
+  purchaseSuccessMessageState: Base Layer.ChoicePanleAnimation_In
   iapLoadingGroup: {fileID: 5015232694424012096}
   iapLoadingAlpha: 0.85
   iapLoadingFadeDuration: 0.2
@@ -2551,3 +2553,14 @@ RectTransform:
   m_CorrespondingSourceObject: {fileID: 7277877253984373512, guid: 0097e80e70d194d8280a9812d59b2116, type: 3}
   m_PrefabInstance: {fileID: 5977721225925835736}
   m_PrefabAsset: {fileID: 0}
+--- !u!114 &9094339281612954401 stripped
+MonoBehaviour:
+  m_CorrespondingSourceObject: {fileID: 500250478232344145, guid: 0097e80e70d194d8280a9812d59b2116, type: 3}
+  m_PrefabInstance: {fileID: 5977721225925835736}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3e12f0c7bce4f4a6bad152037e58f8ff, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::BallUnlockRequirementItemUI

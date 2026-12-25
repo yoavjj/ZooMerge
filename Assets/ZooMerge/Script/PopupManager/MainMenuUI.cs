@@ -79,6 +79,15 @@ public class MainMenuUI : SfxBehaviourTirgger
     // Main menu tutorial dialogue
     private bool menuStarted;
     private bool menuBuilt;
+    internal static MainMenuUI ActiveRemoteConfigMenu { get; private set; }
+    internal bool CanApplyRemoteConfigRefresh =>
+        isActiveAndEnabled && menuBuilt && !menuExiting && !playLocked &&
+        internetCheckRoutine == null && !TutorialController.IsActive &&
+        PopupNavigationSlider.Instance?.IsHomeSelected != false &&
+        !ballUnlockFeatureFtueBlocking && !IsGarageFtueActive &&
+        ballUnlockPopupInstance == null && settingsPopupInstance == null &&
+        collectFtuePopupInstance == null && outOfTriesInstance == null &&
+        !MergeLevelManager.LevelCompletePending && BallRegistry.SavedBallCount == 0;
     private Coroutine garageFtueRoutine;
     private bool IsGarageFtueActive => PopupNavigationSlider.Instance?.IsGarageFtueActive == true;
     private bool menuExiting;
@@ -127,6 +136,7 @@ public class MainMenuUI : SfxBehaviourTirgger
 
     private void OnEnable()
     {
+        ActiveRemoteConfigMenu = this;
         TutorialController.TutorialStateChanged +=
             OnTutorialStateChanged;
         BallEventManager.OnMainMenuPopupOpened += QueueGarageFtue;
@@ -156,6 +166,8 @@ public class MainMenuUI : SfxBehaviourTirgger
 
     private void OnDisable()
     {
+        if (ActiveRemoteConfigMenu == this)
+            ActiveRemoteConfigMenu = null;
         BallEventManager.OnMainMenuPopupOpened -= QueueGarageFtue;
         if (garageFtueRoutine != null)
         {
@@ -574,7 +586,8 @@ public class MainMenuUI : SfxBehaviourTirgger
 
     private void OnPlayPressed()
     {
-        if (playLocked || ballUnlockFeatureFtueBlocking || IsGarageFtueActive)
+        if (playLocked || ballUnlockFeatureFtueBlocking || IsGarageFtueActive ||
+            FirebaseInitializer.IsRefreshingRemoteConfig)
             return;
 
         if (internetCheckRoutine != null)
@@ -694,6 +707,8 @@ public class MainMenuUI : SfxBehaviourTirgger
 
     private IEnumerator ContinuePlayPressed()
     {
+        if (FirebaseInitializer.IsRefreshingRemoteConfig)
+            yield break;
         BallSelectionManager manager = BallSelection;
 
         if (manager == null || !manager.HasRequiredSelection)
@@ -912,6 +927,13 @@ public class MainMenuUI : SfxBehaviourTirgger
         CacheSessionStartData();
     }
 
+    internal void RefreshAfterRemoteConfig()
+    {
+        ForceRefreshProgressUIAndCache();
+        ballChoiceMenu?.RefreshAll();
+        RefreshPlayButtonState();
+    }
+
     public void FlyHeartMenu(int amount)
     {
         if (CollectibleFlyService.Instance == null)
@@ -1076,7 +1098,7 @@ public class MainMenuUI : SfxBehaviourTirgger
         ballUnlockPopupInstance.AnimalUnlocked += HandleAnimalUnlocked;
 
         ballUnlockPopupInstance.SetContentYOffset(ballUnlockPopupYOffset);
-        ballUnlockPopupInstance.Open(type);
+        ballUnlockPopupInstance.Open(type, ballChoiceMenu);
 
         return true;
     }

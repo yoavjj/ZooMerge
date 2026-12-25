@@ -13,6 +13,19 @@ public class BallChoiceItemUI : SfxBehaviourTirgger
     [SerializeField] private Button selectionButton;
     [SerializeField] private Graphic focusCanvasGraphic;
     [SerializeField] private RectTransform requiredFocusVisual;
+    [SerializeField] private CanvasGroup revealFlightCanvasGroup;
+
+    internal float RevealFlightAlpha => revealFlightCanvasGroup != null ? revealFlightCanvasGroup.alpha : 1f;
+    internal void SetRevealFlightAlpha(float value)
+    {
+        if (revealFlightCanvasGroup != null) revealFlightCanvasGroup.alpha = value;
+    }
+
+    // Display-only travelling card mirrors the real selection without gaining input.
+    internal void SetRevealSelectionMarker(int selectionNumber)
+    {
+        SetSelectionNumberImmediate(selectionNumber > 0, selectionNumber);
+    }
 
     [Header("Selection Appearance")]
     [SerializeField]

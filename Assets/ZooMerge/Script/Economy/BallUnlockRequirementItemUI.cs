@@ -103,6 +103,14 @@ public class BallUnlockRequirementItemUI : MonoBehaviour
         currentAmount = Mathf.Max(0, currentAmount);
         requiredAmount = Mathf.Max(0, requiredAmount);
 
+        // Reused requirement cards may still be in the completed Animator state.
+        // Restore the default colored state before evaluating the new amounts.
+        if (donePlayed && Application.isPlaying && requirementAnimator != null &&
+            requirementAnimator.isActiveAndEnabled)
+        {
+            requirementAnimator.Rebind();
+            requirementAnimator.Update(0f);
+        }
         donePlayed = false;
 
         if (fillRoutine != null)

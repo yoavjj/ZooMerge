@@ -346,106 +346,87 @@ public static class FirebaseInitializer
         onErrorQueue.Clear();
     }
 
+    public static bool IsRefreshingRemoteConfig { get; private set; }
+
     public static async void RefreshRemoteConfig(
         Action onComplete = null,
-        Action<string> onError = null)
+        Action<string> onError = null,
+        Action<bool, int, bool> onResult = null)
     {
-        string configKey =
-            "merge_levels";
+        if (!IsReady || IsRefreshingRemoteConfig)
+        {
+            onError?.Invoke(!IsReady ? "Firebase is not ready." : "Refresh already running.");
+            return;
+        }
 
-        string ballUnlockConfigKey =
-            "ball_unlock_catalog";
-
-        string retryPricingConfigKey =
-            "retry_refill_pricing";
-
+        IsRefreshingRemoteConfig = true;
+        string configKey = "merge_levels";
+        string ballUnlockConfigKey = "ball_unlock_catalog";
+        string retryPricingConfigKey = "retry_refill_pricing";
 #if UNITY_EDITOR
-
-        configKey =
-            "merge_levels_testing";
-
-        ballUnlockConfigKey =
-            "ball_unlock_catalog_testing";
-        
-        retryPricingConfigKey =
-"retry_refill_pricing_testing";
-
+        configKey = "merge_levels_testing";
+        ballUnlockConfigKey = "ball_unlock_catalog_testing";
+        retryPricingConfigKey = "retry_refill_pricing_testing";
 #endif
-
+        bool appliedLive = false;
+        bool progressCompatible = false;
+        int catUnlockLevel = -1;
+        string error = null;
         try
         {
-            FirebaseRemoteConfig remoteConfig =
-                FirebaseRemoteConfig.DefaultInstance;
+            FirebaseRemoteConfig remoteConfig = FirebaseRemoteConfig.DefaultInstance;
+            Debug.Log($"[RemoteConfig] Force fetching '{configKey}'...");
+            await remoteConfig.FetchAsync(TimeSpan.Zero);
+            if (remoteConfig.Info.LastFetchStatus != LastFetchStatus.Success)
+                throw new InvalidOperationException(
+                    $"Fetch failed: {remoteConfig.Info.LastFetchFailureReason}");
 
-            Debug.Log(
-                $"[RemoteConfig] Force refreshing " +
-                $"'{configKey}' and " +
-                $"'{ballUnlockConfigKey}' and " +
-                $"'{retryPricingConfigKey}'..."
-            );
+            bool activated = await remoteConfig.ActivateAsync();
+            MergeLevelData refreshed = JsonConvert.DeserializeObject<MergeLevelData>(
+                remoteConfig.GetValue(configKey).StringValue);
+            if (refreshed == null || refreshed.galaxies == null ||
+                refreshed.galaxies.Count == 0)
+                throw new InvalidOperationException("Downloaded level configuration is empty.");
 
-            await remoteConfig.FetchAsync(
-                TimeSpan.Zero
-            );
+            catUnlockLevel = MergeLevelManager.GetBallUnlockFeatureUnlockLevelNumber(refreshed);
+            progressCompatible = MergeLevelManager.CanPreserveProgress(refreshed);
+            MainMenuUI menu = MainMenuUI.ActiveRemoteConfigMenu;
+            if (progressCompatible && menu != null && menu.CanApplyRemoteConfigRefresh &&
+                MergeLevelManager.TryRefreshDataPreservingProgress(refreshed))
+            {
+                MergeScoreData = refreshed;
+                BaseMergeScore = (int)remoteConfig.GetValue("base_merge_score").LongValue;
+                ScoreMultiplier = (float)remoteConfig.GetValue("score_multiplier").DoubleValue;
+                LoadBallUnlockRemoteConfig(remoteConfig, ballUnlockConfigKey);
+                LoadRetryRefillPricingRemoteConfig(remoteConfig, retryPricingConfigKey);
+                menu.RefreshAfterRemoteConfig();
+                appliedLive = true;
+            }
 
-            bool activated =
-                await remoteConfig.ActivateAsync();
-
-            BaseMergeScore =
-                (int)remoteConfig
-                    .GetValue("base_merge_score")
-                    .LongValue;
-
-            ScoreMultiplier =
-                (float)remoteConfig
-                    .GetValue("score_multiplier")
-                    .DoubleValue;
-
-            string json =
-                remoteConfig
-                    .GetValue(configKey)
-                    .StringValue;
-
-            MergeScoreData =
-                JsonConvert.DeserializeObject<
-                    MergeLevelData
-                >(json);
-
-            MergeLevelManager.Initialize(
-                MergeScoreData
-            );
-
-            LoadBallUnlockRemoteConfig(
-                remoteConfig,
-                ballUnlockConfigKey
-            );
-
-            LoadRetryRefillPricingRemoteConfig(
-                remoteConfig,
-                retryPricingConfigKey
-            );
-
-            Debug.Log(
-                $"🔁 Remote Config refreshed. " +
-                $"Activated={activated}, " +
-                $"Galaxies=" +
-                $"{MergeScoreData?.galaxies?.Count ?? 0}, " +
-                $"BallUnlocks=" +
-                $"{BallUnlockConfig?.definitions?.Count ?? 0}"
-            );
-
-            onComplete?.Invoke();
+            Debug.Log($"[RemoteConfig] Fresh '{configKey}' fetched. " +
+                $"Activated={activated}, Galaxies={refreshed.galaxies.Count}, " +
+                $"Cat unlock level={catUnlockLevel}, Applied live={appliedLive}, " +
+                $"Fetch time={remoteConfig.Info.FetchTime:O}. " +
+                (appliedLive ? "Progress retained." : progressCompatible
+                    ? "Reopen app to use the activated values."
+                    : "Downloaded config lacks the current or saved position. Keep current progress and correct the config before relaunching."));
         }
         catch (Exception e)
         {
-            Debug.LogWarning(
-                $"⚠️ Remote Config refresh failed: " +
-                $"{e.Message}"
-            );
+            error = e.Message;
+            Debug.LogWarning($"[RemoteConfig] Refresh failed: {error}");
+        }
+        finally
+        {
+            IsRefreshingRemoteConfig = false;
+        }
 
-            onError?.Invoke(
-                e.Message
-            );
+        if (error != null)
+            onError?.Invoke(error);
+        else
+        {
+            onComplete?.Invoke();
+            onResult?.Invoke(appliedLive, catUnlockLevel, progressCompatible);
         }
     }
 

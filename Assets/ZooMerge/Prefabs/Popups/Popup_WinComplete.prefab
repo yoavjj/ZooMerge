@@ -145,7 +145,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!4 &4668456257864712754
 Transform:
   m_ObjectHideFlags: 0
@@ -5074,9 +5074,9 @@ RectTransform:
   - {fileID: 5815554095720351364}
   m_Father: {fileID: 6993923170982299912}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 0, y: 1}
-  m_AnchorMax: {x: 0, y: 1}
-  m_AnchoredPosition: {x: 533.95, y: -600.72}
+  m_AnchorMin: {x: 0, y: 0}
+  m_AnchorMax: {x: 0, y: 0}
+  m_AnchoredPosition: {x: 0, y: 0}
   m_SizeDelta: {x: 960.25, y: 161.2}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &3189980824550373551
@@ -5969,11 +5969,12 @@ MonoBehaviour:
   prefabLibrary: {fileID: 11400000, guid: 4891aac698ea7414ba3d83685b994d31, type: 2}
   popupContent: {fileID: 2646668544894677346}
   outOfTriesContainer: {fileID: 5472834388542785481}
-  collectFtueDelay: 0.4
   ballUnlockBlockedButtons:
   - {fileID: 6849864308225317443}
   - {fileID: 5708372815928120774}
   - {fileID: 5142117811959618257}
+  returnConfirmationAnimator: {fileID: 0}
+  collectFtueDelay: 0.4
   ballUnlockFeatureFtueDelay: 0.4
   mergeSummaryPanel: {fileID: 1213392798309310528}
   messageText: {fileID: 5012511441031778412}
@@ -6026,6 +6027,7 @@ MonoBehaviour:
   ballChoiceMenu: {fileID: 3597723742083491057}
   heroPanelHolder: {fileID: 1569818210057983609}
   unlockOfferPrompt: {fileID: 5384599997417338552}
+  settingsButtonFocusTarget: {fileID: 0}
   preloadLevelRevealOnStart: 1
   keepRevealInactiveWhenIdle: 1
 --- !u!114 &5384599997417338552
@@ -6539,7 +6541,7 @@ RectTransform:
   m_AnchorMin: {x: 0, y: 0}
   m_AnchorMax: {x: 1, y: 1}
   m_AnchoredPosition: {x: 0, y: -607}
-  m_SizeDelta: {x: -102.099976, y: -1824.6799}
+  m_SizeDelta: {x: 0, y: 0}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &6514206949484300433
 MonoBehaviour:
@@ -7211,9 +7213,9 @@ RectTransform:
   - {fileID: 8548019573361271602}
   m_Father: {fileID: 6993923170982299912}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 0, y: 1}
-  m_AnchorMax: {x: 0, y: 1}
-  m_AnchoredPosition: {x: 533.95, y: -401.56}
+  m_AnchorMin: {x: 0, y: 0}
+  m_AnchorMax: {x: 0, y: 0}
+  m_AnchoredPosition: {x: 0, y: 0}
   m_SizeDelta: {x: 890.6, y: 137.12}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!1 &7029708710103511192
@@ -7251,9 +7253,9 @@ RectTransform:
   - {fileID: 4455459870013118988}
   m_Father: {fileID: 6993923170982299912}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
-  m_AnchorMin: {x: 0, y: 1}
-  m_AnchorMax: {x: 0, y: 1}
-  m_AnchoredPosition: {x: 533.95, y: -173}
+  m_AnchorMin: {x: 0, y: 0}
+  m_AnchorMax: {x: 0, y: 0}
+  m_AnchoredPosition: {x: 0, y: 0}
   m_SizeDelta: {x: 967.9, y: 220}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!222 &7397023425517881697
@@ -13477,7 +13479,7 @@ MonoBehaviour:
   wave: 0.023
   endpointTaper: 0.45
   playOnEnable: 1
-  loop: 0
+  loop: 1
   duration: 0.15
   pulseSpeed: 1
   unscaledTime: 0
@@ -14414,11 +14416,11 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 3664756240468748578, guid: 3f55166ac359f404daaa9c0aabb92e17, type: 3}
       propertyPath: m_SortingLayer
-      value: 32710
+      value: 1
       objectReference: {fileID: 0}
     - target: {fileID: 3762464374956637411, guid: 3f55166ac359f404daaa9c0aabb92e17, type: 3}
       propertyPath: m_SortingLayer
-      value: 32709
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 7373889221569553360, guid: 3f55166ac359f404daaa9c0aabb92e17, type: 3}
       propertyPath: m_AnchorMax.x
@@ -14536,7 +14538,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 3553605040121507038, guid: 99c0ab831634a4294902e33e52011984, type: 3}
       propertyPath: m_SortingLayer
-      value: 32710
+      value: 1
       objectReference: {fileID: 0}
     - target: {fileID: 3553605040121507038, guid: 99c0ab831634a4294902e33e52011984, type: 3}
       propertyPath: m_SortingOrder

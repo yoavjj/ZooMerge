@@ -6,6 +6,38 @@ using System;
 public class DebugPopup : MonoBehaviour
 {
     [SerializeField] private TMPro.TMP_Text replayLabel;
+    [Header("Debug Remote Config")]
+    [SerializeField] private UnityEngine.UI.Button refreshConfigButton;
+    [SerializeField] private TMPro.TMP_Text refreshConfigLabel;
+
+    public void Debug_RefreshRemoteConfig()
+    {
+        if (FirebaseInitializer.IsRefreshingRemoteConfig)
+            return;
+
+        SetRemoteConfigStatus("Fetching config...", false);
+        FirebaseInitializer.RefreshRemoteConfig(
+            onError: error =>
+            {
+                if (this == null) return;
+                SetRemoteConfigStatus("Refresh failed\nTap to retry", true);
+                Debug.LogWarning($"[DebugPopup] Remote Config refresh failed: {error}");
+            },
+            onResult: (appliedLive, catLevel, progressCompatible) =>
+            {
+                if (this == null) return;
+                string level = catLevel > 0 ? $"Cat: Lv {catLevel}" : "Cat: no reward";
+                SetRemoteConfigStatus(
+                    !progressCompatible ? "Config lacks progress\nCheck Firebase" :
+                    (appliedLive ? "Config refreshed\n" : "Fetched! Reopen app\n") + level, true);
+            });
+    }
+
+    private void SetRemoteConfigStatus(string text, bool interactable)
+    {
+        if (refreshConfigLabel != null) refreshConfigLabel.text = text;
+        if (refreshConfigButton != null) refreshConfigButton.interactable = interactable;
+    }
 
     private void OnEnable()
     {

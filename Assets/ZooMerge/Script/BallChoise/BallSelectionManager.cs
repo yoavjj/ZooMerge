@@ -99,6 +99,26 @@ public class BallSelectionManager : MonoBehaviour
         return true;
     }
 
+    // The automatic starter crew ends when the premium hero first becomes owned.
+    // Replace it atomically with the purchased hero as selection #1.
+    // Idempotent across multiple active menus or a restored purchase callback.
+    internal bool BeginManualSelectionWith(BallType type)
+    {
+        if (IsSelected(type))
+            return true;
+
+        BallUnlockManager unlockManager = BallUnlockManager.Instance;
+        if (unlockManager == null || !unlockManager.IsUnlocked(type))
+            return false;
+
+        selectedTypes.Clear();
+        selectionOrder.Clear();
+        selectedTypes.Add(type);
+        selectionOrder.Add(type);
+        OnSelectionChanged?.Invoke();
+        return true;
+    }
+
     public bool Deselect(BallType type)
     {
         if (!selectedTypes.Remove(type))

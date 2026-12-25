@@ -402,7 +402,7 @@ public class WinLosePopup : SfxBehaviourTirgger
         ballUnlockPopupInstance.Closed += HandleBallUnlockPopupClosed;
         ballUnlockPopupInstance.AnimalUnlocked += HandleAnimalUnlocked;
 
-        ballUnlockPopupInstance.Open(type);
+        ballUnlockPopupInstance.Open(type, ballChoiceMenu);
         return true;
     }
 

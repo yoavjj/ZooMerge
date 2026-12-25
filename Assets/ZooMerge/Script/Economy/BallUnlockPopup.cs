@@ -14,6 +14,14 @@ public class BallUnlockPopup : SfxBehaviourTirgger
     [Header("Animal Card")]
     [SerializeField] private Transform animalCardContainer;
     [SerializeField] private BallChoiceItemUI animalCardPrefab;
+    [SerializeField] private BallCardUnlockIntro catUnlockIntroPrefab;
+    private BallChoiceMenu revealDestinationMenu;
+    private BallCardUnlockIntro activeUnlockIntro;
+    private bool hatchRevealRunning;
+    private bool purchasePanelExitFinished;
+    private bool catPurchaseRevealCommitted;
+    private bool CanPlayCatHatch => targetType == BallType.Cat &&
+        catUnlockIntroPrefab != null && catUnlockIntroPrefab.IsConfigured;
 
     [Header("Requirement Items")]
     [SerializeField] private Transform requirementsContainer;
@@ -21,10 +29,8 @@ public class BallUnlockPopup : SfxBehaviourTirgger
     [SerializeField]
     private BallUnlockRequirementItemUI requirementItemPrefab;
 
-    private BallUnlockRequirementItemUI spawnedCoinRequirement;
-
     [Header("Currency Requirement")]
-    [SerializeField] private Transform coinRequirementContainer;
+    [SerializeField] private BallUnlockRequirementItemUI coinRequirementItem;
     [SerializeField] private Sprite coinIcon;
 
     [Header("UI")]
@@ -47,7 +53,10 @@ public class BallUnlockPopup : SfxBehaviourTirgger
     [SerializeField, TextArea] private string purchaseSuccessMessage = "Purchase successful!";
 
     [SerializeField, Min(0f)]
-    private float purchaseSuccessDelay = 1.25f;
+    private float purchaseSuccessDelay = 1f;
+
+    [SerializeField] private string purchaseSuccessMessageState =
+        "Base Layer.ChoicePanleAnimation_In";
 
     [SerializeField] private CanvasGroup iapLoadingGroup;
     [SerializeField, Range(0f, 1f)] private float iapLoadingAlpha = 1f;
@@ -152,9 +161,7 @@ public class BallUnlockPopup : SfxBehaviourTirgger
 
     private void OnIapPurchasePressed()
     {
-        RunPurchaseWhenConnected(
-            PurchaseWithIap
-        );
+        RunPurchaseWhenConnected(PurchaseWithIap, showPurchaseLoading: true);
     }
 
     private void OnEnable()
@@ -196,6 +203,8 @@ public class BallUnlockPopup : SfxBehaviourTirgger
 
             IAPManager.Instance.Ready -=
                 HandleIapReady;
+
+            IAPManager.Instance.EndPurchasePreflight(this);
         }
 
         if (iapSuccessRoutine != null)
@@ -262,8 +271,6 @@ public class BallUnlockPopup : SfxBehaviourTirgger
     private void HandleIapPurchaseCompleted(
         IAPPurchaseResult result)
     {
-        HideIapLoading();
-
         BallUnlockCatalogSO.UnlockDefinition definition =
             unlockCatalog != null
                 ? unlockCatalog.GetDefinition(targetType)
@@ -285,6 +292,9 @@ public class BallUnlockPopup : SfxBehaviourTirgger
         {
             return;
         }
+
+        if (IAPManager.Instance == null || !IAPManager.Instance.HasSharedPurchaseLoading)
+            HideIapLoading();
 
         if (!result.Success)
         {
@@ -367,6 +377,10 @@ public class BallUnlockPopup : SfxBehaviourTirgger
         if (iapPurchaseButton != null)
             iapPurchaseButton.interactable = false;
 
+        if (catPurchaseRevealCommitted || hatchRevealRunning)
+            return;
+        catPurchaseRevealCommitted = CanPlayCatHatch;
+
         if (iapSuccessRoutine != null)
             StopCoroutine(iapSuccessRoutine);
 
@@ -380,20 +394,22 @@ public class BallUnlockPopup : SfxBehaviourTirgger
     private IEnumerator IapPurchaseSuccessRoutine(
     BallType unlockedType)
     {
+        // A successful transaction must show its message even if a previous
+        // informational message is still inside its cooldown.
+        messageLocked = false;
         ShowMessage(purchaseSuccessMessage);
         PlayUiSfx(SfxCue.CurrentWorldLevel_Woosh);
-        if (purchaseSuccessDelay > 0f)
-        {
-            yield return new WaitForSecondsRealtime(
-                purchaseSuccessDelay
-            );
-        }
+        yield return WaitForPurchaseSuccessMessage();
+
+        // Also cover restored/redelivered success when the unlock event was already raised.
+        if (unlockedType == BallType.Cat)
+            BallSelectionManager.Instance?.BeginManualSelectionWith(unlockedType);
 
         AnimalUnlocked?.Invoke(
             unlockedType
         );
 
-        if (spawnedAnimalCard != null)
+        if (spawnedAnimalCard != null || CanPlayCatHatch)
         {
             StartOutReveal();
         }
@@ -403,6 +419,48 @@ public class BallUnlockPopup : SfxBehaviourTirgger
         }
 
         iapSuccessRoutine = null;
+    }
+
+    private IEnumerator WaitForPurchaseSuccessMessage()
+    {
+        // The existing message clip contains both its entrance and its exit.
+        // Wait on the actual Animator state, not a guessed half-second delay.
+        if (messagePanelAnimator != null && messagePanelAnimator.isActiveAndEnabled &&
+            !string.IsNullOrEmpty(purchaseSuccessMessageState))
+        {
+            int stateHash = Animator.StringToHash(purchaseSuccessMessageState);
+            if (messagePanelAnimator.HasState(0, stateHash))
+            {
+                messagePanelAnimator.updateMode = AnimatorUpdateMode.UnscaledTime;
+                if (!string.IsNullOrEmpty(messageTrigger))
+                    messagePanelAnimator.ResetTrigger(messageTrigger);
+
+                // Restart the exact existing message clip if it was already visible.
+                messagePanelAnimator.Play(stateHash, 0, 0f);
+                messagePanelAnimator.Update(0f);
+                AnimatorStateInfo state = messagePanelAnimator.GetCurrentAnimatorStateInfo(0);
+                if (state.fullPathHash == stateHash)
+                {
+                    float speed = Mathf.Abs(messagePanelAnimator.speed * state.speed * state.speedMultiplier);
+                    // Safety guard for an accidentally disabled or stalled animator.
+                    float deadline = Time.unscaledTime + Mathf.Max(
+                        purchaseSuccessDelay, state.length / Mathf.Max(0.1f, speed)) + 1f;
+                    while (messagePanelAnimator.isActiveAndEnabled &&
+                           Time.unscaledTime < deadline)
+                    {
+                        state = messagePanelAnimator.GetCurrentAnimatorStateInfo(0);
+                        if (state.fullPathHash != stateHash || state.normalizedTime >= 1f)
+                            yield break;
+                        yield return null;
+                    }
+                    yield break;
+                }
+            }
+        }
+
+        // Fallback for a missing/changed controller, without blocking the reward.
+        if (purchaseSuccessDelay > 0f)
+            yield return new WaitForSecondsRealtime(purchaseSuccessDelay);
     }
 
     private void HandleIapReady()
@@ -472,8 +530,9 @@ public class BallUnlockPopup : SfxBehaviourTirgger
         contentYOffset = offset;
     }
 
-    public void Open(BallType type)
+    public void Open(BallType type, BallChoiceMenu destinationMenu = null)
     {
+        revealDestinationMenu = destinationMenu;
         if (openRoutine != null)
         {
             StopCoroutine(openRoutine);
@@ -490,6 +549,7 @@ public class BallUnlockPopup : SfxBehaviourTirgger
         isOpening = true;
         inputReadyAt = float.PositiveInfinity;
         isCompletingPurchase = false;
+        catPurchaseRevealCommitted = false;
         targetType = type;
         wasReadyToUnlock = false;
 
@@ -550,6 +610,11 @@ public class BallUnlockPopup : SfxBehaviourTirgger
     {
         ClearAnimalCard();
 
+        // The Cat popup's old card was hidden until its legacy reveal.
+        // The new intro owns presentation, so do not instantiate that unused card.
+        if (CanPlayCatHatch)
+            return;
+
         if (animalCardPrefab == null ||
             animalCardContainer == null)
         {
@@ -601,31 +666,26 @@ public class BallUnlockPopup : SfxBehaviourTirgger
             return;
         }
 
-        // Coin requirement goes into its own container.
-        if (definition.coinCost > 0)
+        // The existing coin card is first in the horizontal layout.
+        // Initialize it exactly like the dynamically created species cards.
+        if (coinRequirementItem != null)
         {
-            if (coinRequirementContainer == null)
-            {
-                Debug.LogError(
-                    "[BallUnlockPopup] Coin requirement container is missing."
-                );
-            }
-            else
-            {
-                int currentCoins =
-                    GameInventory.Instance.Get(
-                        CurrencyType.Coins
-                    );
+            bool hasCoinCost = definition.coinCost > 0;
+            coinRequirementItem.gameObject.SetActive(hasCoinCost);
 
-                spawnedCoinRequirement =
-                    CreateRequirementItem(
-                        coinRequirementContainer,
-                        "Coins",
-                        coinIcon,
-                        currentCoins,
-                        definition.coinCost
-                    );
+            if (hasCoinCost)
+            {
+                int currentCoins = GameInventory.Instance.Get(CurrencyType.Coins);
+                coinRequirementItem.Initialize(
+                    "Coins", coinIcon, currentCoins, definition.coinCost
+                );
+                if (!isOpening)
+                    coinRequirementItem.SetProgressImmediate();
             }
+        }
+        else if (definition.coinCost > 0)
+        {
+            Debug.LogError("[BallUnlockPopup] Coin requirement item is missing.");
         }
 
         // Merge requirements go into the normal requirements container.
@@ -838,9 +898,12 @@ public class BallUnlockPopup : SfxBehaviourTirgger
         Debug.Log(
             $"[BallUnlockPopup] {result}"
         );
+        catPurchaseRevealCommitted = CanPlayCatHatch;
+        if (targetType == BallType.Cat)
+            BallSelectionManager.Instance?.BeginManualSelectionWith(targetType);
         AnimalUnlocked?.Invoke(targetType);
 
-        if (spawnedAnimalCard != null)
+        if (spawnedAnimalCard != null || CanPlayCatHatch)
         {
             StartOutReveal();
         }
@@ -852,6 +915,16 @@ public class BallUnlockPopup : SfxBehaviourTirgger
 
     private void StartOutReveal()
     {
+        if (hatchRevealRunning)
+            return;
+
+        if (CanPlayCatHatch)
+        {
+            hatchRevealRunning = true;
+            StartCoroutine(PlayCatHatchReveal());
+            return;
+        }
+
         if (animator == null ||
             string.IsNullOrEmpty(outRevealTrigger))
         {
@@ -864,6 +937,59 @@ public class BallUnlockPopup : SfxBehaviourTirgger
         animator.ResetTrigger(outRevealTrigger);
 
         animator.SetTrigger(outRevealTrigger);
+    }
+
+    private IEnumerator PlayCatHatchReveal()
+    {
+        activeUnlockIntro = Instantiate(catUnlockIntroPrefab, transform);
+        if (activeUnlockIntro.transform is RectTransform introRect)
+            introRect.anchoredPosition -= Vector2.up * contentYOffset;
+
+        Sprite profile = ballSet != null ? ballSet.GetProfileSprite(targetType) : null;
+        BallChoiceItemUI destination = revealDestinationMenu != null
+            ? revealDestinationMenu.GetUnlockRevealTarget(targetType) : null;
+
+        purchasePanelExitFinished = false;
+        // The enumerator is lazy: the intro starts it only after the color
+        // background has reached full opacity.
+        yield return activeUnlockIntro.Play(targetType, profile, destination, ClosePurchasePopupWhileCovered());
+        FinishClose();
+    }
+
+    private IEnumerator ClosePurchasePopupWhileCovered()
+    {
+        // Reuse the normal purchase Out animation under the opaque intro.
+        // Its animation event hides the panel, not the reward or its input blocker.
+        if (animator != null && !string.IsNullOrEmpty(outTrigger))
+        {
+            animator.updateMode = AnimatorUpdateMode.UnscaledTime;
+            animator.ResetTrigger(inTrigger);
+            animator.ResetTrigger(outRevealTrigger);
+            animator.ResetTrigger(outTrigger);
+            animator.SetTrigger(outTrigger);
+        }
+        else
+        {
+            HidePurchasePopupForIntro();
+        }
+
+        float exitDeadline = Time.unscaledTime + 1.4f;
+        // Animation event is authoritative. A missing/interrupted event must
+        // never leave a successful purchase stuck behind a modal.
+        while (!purchasePanelExitFinished && Time.unscaledTime < exitDeadline)
+            yield return null;
+        if (!purchasePanelExitFinished)
+            HidePurchasePopupForIntro();
+    }
+
+    private void HidePurchasePopupForIntro()
+    {
+        purchasePanelExitFinished = true;
+        // Stop the completed Out animation and the old lab Spine loop.
+        if (animator != null) animator.enabled = false;
+        foreach (Transform child in transform)
+            if (activeUnlockIntro != null && child != activeUnlockIntro.transform)
+                child.gameObject.SetActive(false);
     }
 
     private void ShowMessage(string message)
@@ -945,12 +1071,6 @@ public class BallUnlockPopup : SfxBehaviourTirgger
 
     private void ClearRequirementItems()
     {
-        if (spawnedCoinRequirement != null)
-        {
-            Destroy(spawnedCoinRequirement.gameObject);
-            spawnedCoinRequirement = null;
-        }
-
         foreach (
             BallUnlockRequirementItemUI item
             in spawnedRequirements)
@@ -984,7 +1104,8 @@ public class BallUnlockPopup : SfxBehaviourTirgger
         if (iapPurchaseButton != null)
             iapPurchaseButton.interactable = false;
 
-        ShowIapLoading();
+        if (!manager.HasSharedPurchaseLoading)
+            ShowIapLoading();
 
         manager.PurchaseBall(
             targetType
@@ -993,7 +1114,7 @@ public class BallUnlockPopup : SfxBehaviourTirgger
 
     public void Close()
     {
-        if (isOpening || Time.unscaledTime < inputReadyAt)
+        if (isOpening || catPurchaseRevealCommitted || hatchRevealRunning || Time.unscaledTime < inputReadyAt)
             return;
 
         if (animator == null ||
@@ -1032,6 +1153,12 @@ public class BallUnlockPopup : SfxBehaviourTirgger
 
     public void AE_FinishClose(float delay = 0f)
     {
+        if (hatchRevealRunning)
+        {
+            // This is only the old purchase panel's Out, not the end of the reward.
+            HidePurchasePopupForIntro();
+            return;
+        }
         FinishClose(delay);
     }
 
@@ -1057,9 +1184,9 @@ public class BallUnlockPopup : SfxBehaviourTirgger
 
     public void AE_PlayRequirementFillAnimations()
     {
-        if (spawnedCoinRequirement != null)
+        if (coinRequirementItem != null && coinRequirementItem.gameObject.activeInHierarchy)
         {
-            spawnedCoinRequirement.PlayFillAnimation();
+            coinRequirementItem.PlayFillAnimation();
         }
 
         foreach (
@@ -1152,7 +1279,7 @@ public class BallUnlockPopup : SfxBehaviourTirgger
     }
 
     private void RunPurchaseWhenConnected(
-    Action purchaseAction)
+        Action purchaseAction, bool showPurchaseLoading = false)
     {
         if (purchaseConnectionRoutine != null || isOpening || Time.unscaledTime < inputReadyAt)
             return;
@@ -1160,16 +1287,15 @@ public class BallUnlockPopup : SfxBehaviourTirgger
         if (isCompletingPurchase)
             return;
 
-        purchaseConnectionRoutine =
-            StartCoroutine(
-                CheckInternetThenPurchase(
-                    purchaseAction
-                )
-            );
+        if (showPurchaseLoading)
+            IAPManager.Instance?.BeginPurchasePreflight(this);
+
+        purchaseConnectionRoutine = StartCoroutine(
+            CheckInternetThenPurchase(purchaseAction, showPurchaseLoading));
     }
 
     private IEnumerator CheckInternetThenPurchase(
-        Action purchaseAction)
+        Action purchaseAction, bool showPurchaseLoading)
     {
         bool connected = false;
 
@@ -1179,6 +1305,9 @@ public class BallUnlockPopup : SfxBehaviourTirgger
 
         if (!connected)
         {
+            if (showPurchaseLoading)
+                IAPManager.Instance?.EndPurchasePreflight(this);
+
             Debug.LogWarning(
                 "[BallUnlockPopup] No internet connection."
             );
@@ -1208,6 +1337,14 @@ public class BallUnlockPopup : SfxBehaviourTirgger
 
         purchaseConnectionRoutine = null;
 
-        purchaseAction?.Invoke();
+        try
+        {
+            purchaseAction?.Invoke();
+        }
+        finally
+        {
+            if (showPurchaseLoading)
+                IAPManager.Instance?.EndPurchasePreflight(this);
+        }
     }
 }

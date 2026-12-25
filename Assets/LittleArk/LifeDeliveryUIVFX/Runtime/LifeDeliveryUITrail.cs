@@ -55,15 +55,33 @@ namespace LittleArk.UIVFX
         private ParticleSystem.Particle[] glowBuffer, coreBuffer;
         private float elapsed;
         private bool running;
+        private bool hasParticleData;
 
         public bool IsPlaying => running;
         private void OnEnable() { if (playOnEnable) PlayDelivery(); }
         private void OnDisable() { running = false; ClearParticles(); }
         private void OnDestroy() { DisposeSystems(); }
-        private void Update()
+        private void LateUpdate()
         {
             if (!running) return;
-            elapsed += unscaledTime ? Time.unscaledDeltaTime : Time.deltaTime;
+
+            // Animator writes effectOpacity after Update. Read it here so the
+            // authored fade and particle visibility agree in the same frame.
+            float delta = unscaledTime ? Time.unscaledDeltaTime : Time.deltaTime;
+            if (effectOpacity <= 0f)
+            {
+                // Clear only once and avoid building/submitting invisible quads.
+                // Loops pause their phase; one-shots keep their authored lifetime.
+                if (!loop)
+                {
+                    elapsed += delta;
+                    if (elapsed >= duration) { StopDelivery(); return; }
+                }
+                ClearParticles();
+                return;
+            }
+
+            elapsed += delta;
             if (!loop && elapsed >= duration) { StopDelivery(); return; }
             RenderAt(elapsed, false);
         }
@@ -72,7 +90,8 @@ namespace LittleArk.UIVFX
         {
             if (!EnsureSystems()) return;
             elapsed = 0f; running = true;
-            RenderAt(0f, false);
+            if (effectOpacity > 0f) RenderAt(0f, false);
+            else ClearParticles();
         }
         public void StopDelivery() { running = false; ClearParticles(); }
         public void SetEndpoints(Vector2 from, Vector2 to) { start = from; end = to; }
@@ -183,6 +202,7 @@ namespace LittleArk.UIVFX
             coreSystem.SetParticles(coreBuffer,c);
             glowGraphic.SetParticles(glowBuffer,g);
             coreGraphic.SetParticles(coreBuffer,c);
+            hasParticleData = g > 0 || c > 0;
         }
         private static ParticleSystem.Particle MakeParticle(Vector2 p,float size,Color color,float alpha)
         {
@@ -201,6 +221,8 @@ namespace LittleArk.UIVFX
         { float u=1-t; return 3*u*u*(b-a)+6*u*t*(c-b)+3*t*t*(d-c); }
         private void ClearParticles()
         {
+            if (!hasParticleData) return;
+            hasParticleData = false;
             if(glowSystem!=null) glowSystem.Clear(false);
             if(coreSystem!=null) coreSystem.Clear(false);
             if(glowGraphic!=null) glowGraphic.SetParticles(null,0);
@@ -211,6 +233,7 @@ namespace LittleArk.UIVFX
             if(generated!=null) { generated.SetActive(false); if(Application.isPlaying) Destroy(generated); else DestroyImmediate(generated); }
             if(material!=null) { if(Application.isPlaying) Destroy(material); else DestroyImmediate(material); }
             generated=null; material=null; glowSystem=null; coreSystem=null; glowGraphic=null; coreGraphic=null;
+            hasParticleData = false;
         }
         private void OnDrawGizmosSelected()
         {

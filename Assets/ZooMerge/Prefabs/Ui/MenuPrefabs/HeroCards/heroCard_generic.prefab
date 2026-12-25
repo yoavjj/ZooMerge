@@ -3653,6 +3653,7 @@ GameObject:
   - component: {fileID: 8887716754567371492}
   - component: {fileID: 2601342410383506243}
   - component: {fileID: 79812647673574995}
+  - component: {fileID: 8176015226100410001}
   m_Layer: 0
   m_Name: heroCard_generic
   m_TagString: Untagged
@@ -3801,6 +3802,7 @@ MonoBehaviour:
   selectionButton: {fileID: 7045647052841389628}
   focusCanvasGraphic: {fileID: 1293585013294383585}
   requiredFocusVisual: {fileID: 9118012477420802014}
+  revealFlightCanvasGroup: {fileID: 8176015226100410001}
   selectionVisualController: {fileID: 6272648396924337781}
   selectedCanvasGroup: {fileID: 7294524344277206772}
   selectedNumberText: {fileID: 6201176695742174796}
@@ -4536,3 +4538,16 @@ Transform:
   m_CorrespondingSourceObject: {fileID: 5563298859490319511, guid: b6950f4640b5943f69e7d1a7cc2272db, type: 3}
   m_PrefabInstance: {fileID: 4756109212083167761}
   m_PrefabAsset: {fileID: 0}
+
+--- !u!225 &8176015226100410001
+CanvasGroup:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8093725024019759454}
+  m_Enabled: 1
+  m_Alpha: 1
+  m_Interactable: 1
+  m_BlocksRaycasts: 1
+  m_IgnoreParentGroups: 0

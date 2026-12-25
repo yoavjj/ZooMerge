@@ -245,12 +245,11 @@ public class BallChoiceMenu : SfxBehaviourTirgger
         // now has to choose their own 3 heroes.
         if (type == BallType.Cat)
         {
-            selectionManager.ClearSelection();
+            selectionManager.BeginManualSelectionWith(type);
 
             Debug.Log(
-                "[BallChoiceMenu] Cat unlocked. " +
-                "Automatic starter selection ended. " +
-                "Player must now choose 3 heroes."
+                "[BallChoiceMenu] Cat unlocked and selected. " +
+                "The player can choose the remaining heroes."
             );
         }
     }
@@ -402,6 +401,9 @@ public class BallChoiceMenu : SfxBehaviourTirgger
             );
         }
     }
+
+    internal BallChoiceItemUI GetUnlockRevealTarget(BallType type)
+        => itemsByType.TryGetValue(type, out BallChoiceItemUI item) ? item : null;
 
     public void RefreshAll()
     {
