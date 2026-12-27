@@ -385,15 +385,20 @@ public class MainMenuUI : SfxBehaviourTirgger
 
         yield return new WaitUntil(() => FirebaseInitializer.IsReady);
 
+        bool staging = TutorialSkipTransition.IsSplashHandoffActive;
         topBarMenu?.BuildCoinUI();
+        if (staging) yield return null;
         topBarMenu?.BuildAllBallTypesUI();
+        if (staging) yield return null;
 
         ballChoiceMenu?.Build();
         RefreshPlayButtonState();
 
         CacheSessionStartData();
+        if (staging) yield return null;
 
         levelArtController?.Refresh();
+        if (staging) yield return null;
 
         // Only create this feature after the player
         // has earned it.
@@ -417,6 +422,7 @@ public class MainMenuUI : SfxBehaviourTirgger
 
     private IEnumerator ShowGarageFtueWhenReady()
     {
+        while (TutorialSkipTransition.IsSplashHandoffActive) yield return null;
         // Let the Main Menu entrance and other first-time popups finish.
         yield return new WaitForSecondsRealtime(1.5f);
         var nav = PopupNavigationSlider.Instance;
@@ -476,6 +482,7 @@ public class MainMenuUI : SfxBehaviourTirgger
 
     private IEnumerator ShowBallUnlockFeatureFtueAfterDelay()
     {
+        while (TutorialSkipTransition.IsSplashHandoffActive) yield return null;
         // If the Coin Cooldown FTUE is currently being prepared,
         // let that flow finish first so the popups never overlap.
         while (collectFtueDelayRoutine != null)
@@ -511,6 +518,7 @@ public class MainMenuUI : SfxBehaviourTirgger
 
     private IEnumerator ShowCoinCooldownFtueAfterDelay()
     {
+        while (TutorialSkipTransition.IsSplashHandoffActive) yield return null;
         if (collectFtueDelay > 0f)
         {
             yield return new WaitForSecondsRealtime(

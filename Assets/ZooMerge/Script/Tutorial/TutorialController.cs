@@ -200,9 +200,6 @@ public class TutorialController : MonoBehaviour
         TutorialTracking.StartAttempt();
 
         bool showIntro = TutorialReplayBoot.MobileReplayLaunch || !skipTutorialIntro;
-        if (!showIntro)
-            TutorialSkipTransition.SignalSplashDestinationReady();
-
         yield return new WaitUntil(
             () =>
                 CircleDragInput.Instance != null &&
@@ -372,6 +369,15 @@ public class TutorialController : MonoBehaviour
         // REVEAL GAMEPLAY
         // ============================================================
 
+        // The intro-less tutorial is a valid Splash destination too. Only
+        // release Splash after ball/enemy warmup; don't start gameplay under it.
+        if (TutorialSkipTransition.IsSplashHandoffActive)
+        {
+            TutorialSkipTransition.SignalSplashDestinationReady();
+            while (TutorialSkipTransition.IsSplashHandoffActive)
+                yield return null;
+        }
+
         // Everything is already prewarmed.
         ballSpawner.SetPreviewVisible(true);
 
@@ -427,7 +433,7 @@ public class TutorialController : MonoBehaviour
                 "Skipping tutorial intro."
             );
 
-            TutorialSkipTransition.SignalSplashDestinationReady();
+            // If no intro can be shown, the gameplay warmup supplies readiness.
             yield break;
         }
 
@@ -443,7 +449,7 @@ public class TutorialController : MonoBehaviour
                 "was not found. Skipping intro."
             );
 
-            TutorialSkipTransition.SignalSplashDestinationReady();
+            // If no intro can be shown, the gameplay warmup supplies readiness.
             yield break;
         }
 

@@ -43,6 +43,7 @@ public class SplashScreenController : MonoBehaviour
 
     [Header("Splash To Tutorial")]
     [SerializeField] private TutorialSkipTransition splashTutorialCurtain;
+    [SerializeField] private Camera splashTransitionCamera;
     [SerializeField, Min(0f)] private float tutorialCurtainDelay = 0.25f;
 #if UNITY_EDITOR
     [SerializeField] private bool previewTutorialCurtainInEditor = true;
@@ -437,7 +438,7 @@ public class SplashScreenController : MonoBehaviour
         while (op.progress < 0.9f)
         {
             float t = Mathf.InverseLerp(0f, 0.9f, op.progress);   // 0..1
-            float target = Mathf.Lerp(0.9f, 1.0f, t);            // 0.9..1.0
+            float target = Mathf.Lerp(0.9f, 0.99f, t);            // 0.9..0.99
 
             displayed = Mathf.MoveTowards(displayed, target, Time.deltaTime * 1.2f);
             SetProgress(displayed);
@@ -445,16 +446,13 @@ public class SplashScreenController : MonoBehaviour
             yield return null;
         }
 
-        // Force full
-        displayed = 1.0f;
+        displayed = .99f;
         SetProgress(displayed);
 
         if (splashTutorialCurtain != null && UsesSplashCurtain())
         {
-            if (tutorialCurtainDelay > 0f)
-                yield return new WaitForSecondsRealtime(tutorialCurtainDelay);
-
-            if (TutorialSkipTransition.TryStartSplashHandoff(splashTutorialCurtain, op))
+            if (TutorialSkipTransition.TryStartSplashHandoff(splashTutorialCurtain, op,
+                splashTransitionCamera, progressSlider, progressText, tutorialCurtainDelay))
             {
                 // The curtain owns activation and lives through the single-scene load.
                 yield return op;
@@ -462,7 +460,9 @@ public class SplashScreenController : MonoBehaviour
             }
         }
 
-        // Fallback when the splash curtain is not configured or is disabled in Editor.
+        // Fallback when the doors are not configured or are disabled in Editor.
+        displayed = 1f;
+        SetProgress(displayed);
         yield return null;
         op.allowSceneActivation = true;
     }
