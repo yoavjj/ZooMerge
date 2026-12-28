@@ -2,7 +2,6 @@ using System;
 using System.Collections;
 using UnityEngine;
 using UnityEngine.UI;
-using UnityEngine.Rendering;
 using TMPro;
 
 public class TutorialSkipTransition : MonoBehaviour
@@ -47,8 +46,6 @@ public class TutorialSkipTransition : MonoBehaviour
     private static TutorialSkipTransition splashHandoff;
     internal static bool IsSplashHandoffActive => splashHandoff != null;
     private AsyncOperation splashLoad;
-    private GameObject splashPresentation;
-    private RenderTexture splashSnapshot;
     private Slider splashProgressSlider;
     private TMP_Text splashProgressText;
     private float splashReadyDelay;
@@ -102,7 +99,7 @@ public class TutorialSkipTransition : MonoBehaviour
         curtainCanvas != null && inputBlocker != null && opaqueBacking != null;
 
     internal static bool TryStartSplashHandoff(TutorialSkipTransition prefab, AsyncOperation load,
-        Camera splashCamera = null, Slider progressSlider = null, TMP_Text progressText = null, float readyDelay = 0f)
+        Slider progressSlider = null, TMP_Text progressText = null, float readyDelay = 0f)
     {
         if (splashHandoff != null || prefab == null || load == null || !prefab.IsConfigured)
             return false;
@@ -117,10 +114,8 @@ public class TutorialSkipTransition : MonoBehaviour
         instance.curtainCanvas.sortingOrder = 1000;
         splashHandoff = instance;
         instance.playing = true;
-        // The door Animator/particles do not run until the Main scene is ready.
-        if (instance.doorDesignRoot != null)
-            instance.doorDesignRoot.gameObject.SetActive(false);
-        instance.CaptureSplashPresentation(splashCamera);
+        // Keep the actual Splash scene active until the doors cover it.
+        // The destination scene is integrated only while the doors are closed.
         instance.StartCoroutine(instance.PlaySplashHandoff());
         return true;
     }
@@ -187,121 +182,6 @@ public class TutorialSkipTransition : MonoBehaviour
         yield return WaitForStateProgress(OutState, 1f);
     }
 
-    private void CaptureSplashPresentation(Camera camera)
-    {
-        if (camera == null || splashProgressSlider == null ||
-            splashProgressText == null || !splashProgressSlider.gameObject.activeInHierarchy)
-            return;
-
-        var sliderRect = (RectTransform)splashProgressSlider.transform;
-        // Save the original slider position and apparent size before the camera
-        // is redirected. The real slider/text are retained, not duplicated.
-        Canvas.ForceUpdateCanvases();
-        Vector3[] corners = new Vector3[4];
-        sliderRect.GetWorldCorners(corners);
-        Vector2 bottomLeft = RectTransformUtility.WorldToScreenPoint(camera, corners[0]);
-        Vector2 topRight = RectTransformUtility.WorldToScreenPoint(camera, corners[2]);
-        Vector2 pivotPosition = RectTransformUtility.WorldToScreenPoint(camera, sliderRect.position);
-        Vector2 sourceSize = sliderRect.rect.size;
-        Vector2 screenSize = topRight - bottomLeft;
-        if (sourceSize.x <= 0f || sourceSize.y <= 0f || screenSize.x <= 0f || screenSize.y <= 0f)
-            return;
-
-        // One GPU render of the real Splash background, without its loading bar.
-        // It avoids keeping the old scene/camera alive or doing a CPU readback.
-        int screenWidth = Mathf.Max(1, camera.pixelWidth);
-        int screenHeight = Mathf.Max(1, camera.pixelHeight);
-        float resolutionScale = Mathf.Min(1f, Mathf.Min(1170f / screenWidth, 2532f / screenHeight));
-        var snapshot = new RenderTexture(
-            Mathf.Max(1, Mathf.RoundToInt(screenWidth * resolutionScale)),
-            Mathf.Max(1, Mathf.RoundToInt(screenHeight * resolutionScale)), 24, RenderTextureFormat.ARGB32)
-        {
-            name = "Splash Transition Snapshot",
-            useMipMap = false,
-            autoGenerateMips = false,
-            antiAliasing = 1,
-            filterMode = FilterMode.Bilinear
-        };
-        var request = new RenderPipeline.StandardRequest { destination = snapshot };
-        if (!snapshot.Create() || !RenderPipeline.SupportsRenderRequest(camera, request))
-        {
-            Destroy(snapshot);
-            return;
-        }
-
-        RenderTexture previousTarget = camera.targetTexture;
-        bool captured = false;
-        try
-        {
-            splashProgressSlider.gameObject.SetActive(false);
-            camera.targetTexture = snapshot;
-            Canvas.ForceUpdateCanvases();
-            RenderPipeline.SubmitRenderRequest(camera, request);
-            captured = true;
-        }
-        catch (Exception exception)
-        {
-            Debug.LogWarning("[Splash] Snapshot unavailable; using the existing covered handoff. " + exception.Message);
-        }
-        finally
-        {
-            camera.targetTexture = previousTarget;
-            splashProgressSlider.gameObject.SetActive(true);
-            Canvas.ForceUpdateCanvases();
-        }
-
-        if (!captured)
-        {
-            snapshot.Release();
-            Destroy(snapshot);
-            return;
-        }
-
-        // Keep only the color surface while Main loads. Its temporary depth
-        // attachment is released before the Main scene's memory peak.
-        var colorOnly = new RenderTexture(snapshot.width, snapshot.height, 0, RenderTextureFormat.ARGB32)
-        {
-            name = "Splash Transition Color",
-            useMipMap = false,
-            autoGenerateMips = false,
-            antiAliasing = 1,
-            filterMode = FilterMode.Bilinear
-        };
-        if (colorOnly.Create())
-        {
-            Graphics.Blit(snapshot, colorOnly);
-            snapshot.Release();
-            Destroy(snapshot);
-            splashSnapshot = colorOnly;
-        }
-        else
-        {
-            Destroy(colorOnly);
-            splashSnapshot = snapshot;
-        }
-        splashPresentation = new GameObject("Splash Presentation", typeof(RectTransform));
-        var imageRect = (RectTransform)splashPresentation.transform;
-        imageRect.SetParent(transform, false);
-        imageRect.SetAsFirstSibling();
-        imageRect.anchorMin = Vector2.zero;
-        imageRect.anchorMax = Vector2.one;
-        imageRect.offsetMin = Vector2.zero;
-        imageRect.offsetMax = Vector2.zero;
-        var image = splashPresentation.AddComponent<RawImage>();
-        image.texture = splashSnapshot;
-        image.raycastTarget = true;
-
-        // Move the actual slider out of Splash before its Single-scene unload.
-        // Overlay Canvas units are screen pixels; retain the original UI scale.
-        sliderRect.SetParent(imageRect, false);
-        sliderRect.anchorMin = Vector2.zero;
-        sliderRect.anchorMax = Vector2.zero;
-        sliderRect.sizeDelta = sourceSize;
-        sliderRect.anchoredPosition = pivotPosition;
-        sliderRect.localScale = new Vector3(screenSize.x / sourceSize.x, screenSize.y / sourceSize.y, 1f);
-        Canvas.ForceUpdateCanvases();
-    }
-
     private void SetSplashProgressComplete()
     {
         if (splashProgressSlider != null) splashProgressSlider.value = 1f;
@@ -329,25 +209,22 @@ public class TutorialSkipTransition : MonoBehaviour
 
     private IEnumerator PlaySplashHandoff()
     {
-        bool staged = splashPresentation != null;
-        if (staged)
-        {
-            // Draw the retained Splash visual first, then allow all expensive
-            // Single-scene integration/cleanup and destination startup to finish.
-            measureStaging = true;
-            yield return null;
-        }
-        else
-        {
-            // Preserve the legacy covered handoff if a GPU snapshot is unavailable.
-            SetSplashProgressComplete();
-            if (splashReadyDelay > 0f) yield return new WaitForSecondsRealtime(splashReadyDelay);
-            if (doorDesignRoot != null) doorDesignRoot.gameObject.SetActive(true);
-            measureDoors = true;
-            yield return CloseDoors();
-        }
+        // The async load has reached its pre-activation plateau. Keep the real
+        // splash UI (including Spine, scripted motion, and particles) running
+        // underneath the native In animation.
+        SetSplashProgressComplete();
+        if (splashReadyDelay > 0f)
+            yield return new WaitForSecondsRealtime(splashReadyDelay);
 
+        if (doorDesignRoot != null) doorDesignRoot.gameObject.SetActive(true);
+        measureDoors = true;
+        yield return CloseDoors();
+        measureDoors = false;
+
+        // The last In frame is fully opaque. Do the expensive Single-scene
+        // integration and existing destination warmup while the doors hold.
         stagingSplashDestination = true;
+        measureStaging = true;
         splashLoad.allowSceneActivation = true;
         yield return splashLoad;
 
@@ -358,37 +235,15 @@ public class TutorialSkipTransition : MonoBehaviour
         if (!splashDestinationReady)
             Debug.LogWarning("[Splash] Destination popup readiness timed out. Revealing Main to avoid trapping startup.");
 
-        if (staged)
-        {
-            // Present 100% only once Main has signaled readiness. Let its first
-            // rendered frames settle underneath the retained Splash picture.
-            SetSplashProgressComplete();
-            yield return WaitForStableStartupFrames();
-            if (splashReadyDelay > 0f) yield return new WaitForSecondsRealtime(splashReadyDelay);
-
-            measureStaging = false;
-            if (doorDesignRoot != null) doorDesignRoot.gameObject.SetActive(true);
-            measureDoors = true;
-            yield return CloseDoors();
-            // The doors are now opaque. Remove the outgoing visual including
-            // the original loading bar; keep the RT until transition teardown.
-            splashPresentation.SetActive(false);
-        }
-
-        yield return null;
+        // Give the destination's first rendered frames time to settle before
+        // triggering Out. Existing menu/tutorial readiness signals are retained.
+        yield return WaitForStableStartupFrames();
+        measureStaging = false;
+        measureDoors = true;
         yield return OpenDoors(ReleaseSplashMainMenu);
         measureDoors = false;
-        Debug.Log($"[Splash] Door staging={staged}, preparation longest frame={stagingLongestFrame * 1000f:F1} ms, transition longest frame={doorLongestFrame * 1000f:F1} ms.");
+        Debug.Log($"[Splash] Covered preparation longest frame={stagingLongestFrame * 1000f:F1} ms, transition longest frame={doorLongestFrame * 1000f:F1} ms.");
         yield return FinishWithParticleTail();
-    }
-
-    private void OnDestroy()
-    {
-        if (splashSnapshot != null)
-        {
-            splashSnapshot.Release();
-            Destroy(splashSnapshot);
-        }
     }
 
     public void Play(Action onCovered, Action onFinished, Action onCoveredHandoff = null, int? sortingOrder = null)

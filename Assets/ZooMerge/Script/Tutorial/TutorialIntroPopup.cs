@@ -52,6 +52,7 @@ public class TutorialIntroPopup : MonoBehaviour
     [SerializeField] private TutorialSkipTransition skipTransition;
 
     private bool skipping;
+    private bool transitionStarted;
     private Coroutine autoContinueRoutine;
 
     private bool isFinishing;
@@ -99,6 +100,7 @@ public class TutorialIntroPopup : MonoBehaviour
         isFinishing = false;
         finished = false;
         skipping = false;
+        transitionStarted = false;
 
         ResetPhases();
         StopAutoContinue();
@@ -126,7 +128,7 @@ public class TutorialIntroPopup : MonoBehaviour
     public void ContinueToPhase(
         string triggerName)
     {
-        if (skipping) return;
+        if (skipping || transitionStarted || finished) return;
 
         PhaseSettings phase =
             GetPhase(triggerName);
@@ -156,7 +158,7 @@ public class TutorialIntroPopup : MonoBehaviour
     public void StartAutoContinue(
         string triggerName)
     {
-        if (skipping) return;
+        if (skipping || transitionStarted || finished) return;
 
         PhaseSettings phase =
             GetPhase(triggerName);
@@ -291,11 +293,27 @@ public class TutorialIntroPopup : MonoBehaviour
 
     public void SkipIntro()
     {
-        if (finished || skipping)
+        if (finished || skipping || transitionStarted)
             return;
 
         skipping = true;
         TutorialTracking.IntroTap(animator, trackingOpened);
+        PlayIntroDoorTransition();
+    }
+
+    // Called by Phase Five at the former curtain's entrance cue.
+    // Normal completion and Skip share the exact same door prefab and handoff.
+    public void AE_PhaseFiveDoorTransition()
+    {
+        PlayIntroDoorTransition();
+    }
+
+    private void PlayIntroDoorTransition()
+    {
+        if (finished || transitionStarted)
+            return;
+
+        transitionStarted = true;
         isFinishing = true;
         StopAutoContinue();
 
@@ -313,7 +331,7 @@ public class TutorialIntroPopup : MonoBehaviour
 
     public void AE_OutFinished()
     {
-        if (!skipping)
+        if (!skipping && !transitionStarted)
             CompleteIntro(immediate: false);
     }
 

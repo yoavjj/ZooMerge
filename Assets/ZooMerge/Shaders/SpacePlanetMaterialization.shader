@@ -14,6 +14,9 @@ Shader "Custom/UI/SpacePlanetMaterialization"
         [Toggle]
         _Reverse ("Reverse Progress", Float) = 0
 
+        [Toggle]
+        _FlipVertical ("Flip Vertical Direction", Float) = 0
+
         [Header(Energy Edge)]
         [HDR]
         _EnergyColor ("Energy Color", Color) = (0.1,0.8,1,1)
@@ -144,6 +147,7 @@ Shader "Custom/UI/SpacePlanetMaterialization"
 
             float _DissolveAmount;
             float _Reverse;
+            float _FlipVertical;
 
             float _EdgeWidth;
             float _EdgeSoftness;
@@ -294,6 +298,9 @@ Shader "Custom/UI/SpacePlanetMaterialization"
                 float field =
                     i.uv.y +
                     (noise - 0.5) * _NoiseStrength;
+
+                // Flip the same noisy boundary, rather than reversing time.
+                field = lerp(field, 1.0 - field, step(0.5, _FlipVertical));
 
                 float padding =
                     _NoiseStrength +

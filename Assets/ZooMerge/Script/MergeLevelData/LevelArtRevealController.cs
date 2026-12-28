@@ -50,10 +50,48 @@ public class LevelArtRevealController : SfxBehaviourTirgger
     // We keep an instance so we don't edit a shared material asset.
     private Material runtimeMat;
 
+    [Header("Reveal Presentation")]
+    [SerializeField] private bool useLegacyWorldReveal = true;
+    [SerializeField, Min(0f)] private float minimumRevealDuration;
+    public float MinimumRevealDuration => minimumRevealDuration;
+    [SerializeField, Min(0f)] private float minimumHealedPlanetHold;
+    public bool ReadyForRevealOut
+    {
+        get
+        {
+            if (minimumHealedPlanetHold <= 0f || revealAnimator == null)
+                return true;
+
+            var state = revealAnimator.GetCurrentAnimatorStateInfo(0);
+            return !revealAnimator.IsInTransition(0) &&
+                   state.IsTag("RevealReady") &&
+                   state.normalizedTime * state.length >= minimumHealedPlanetHold;
+        }
+    }
+    [SerializeField] private TopBarMenu revealTopBar;
+    [Header("World Materialization")]
+    [SerializeField] private Image currentPlanetImage;
+    [SerializeField] private Image nextPlanetImage;
+    [SerializeField] private Material planetMaterializationMaterial;
+    [SerializeField, Range(0f, 1f)] private float worldHealingProgress;
+    private Material currentPlanetMaterial;
+    private Material nextPlanetMaterial;
+    private static readonly int PlanetDissolve = Shader.PropertyToID("_DissolveAmount");
+    private static readonly int PlanetFlipVertical = Shader.PropertyToID("_FlipVertical");
+    private static readonly int PlanetReverse = Shader.PropertyToID("_Reverse");
+    private bool revealFinished;
+    public bool RevealFinished => revealFinished;
+
     private void OnEnable()
     {
         EnsureMaterialInstance();
         Apply();
+    }
+
+    private void OnDisable()
+    {
+        ReleasePlanetMaterial(ref currentPlanetMaterial, currentPlanetImage);
+        ReleasePlanetMaterial(ref nextPlanetMaterial, nextPlanetImage);
     }
 
     private void OnValidate()
@@ -111,6 +149,10 @@ public class LevelArtRevealController : SfxBehaviourTirgger
 
     public void AE_OnRevealFinished()
     {
+        if (revealFinished)
+            return;
+
+        revealFinished = true;
         PopupManager.Instance?.BeginSessionDeferred(isNewLevel: true);
     }
     
@@ -148,6 +190,7 @@ public class LevelArtRevealController : SfxBehaviourTirgger
 
     private void Apply()
     {
+        ApplyWorldHealing();
         if (targetGraphic == null) return;
         if (targetGraphic.material == null) return;
         if (!targetGraphic.material.HasProperty(verticalDissolveProp)) return;
@@ -157,6 +200,20 @@ public class LevelArtRevealController : SfxBehaviourTirgger
 
     public void Prepare(int currentLevel, bool afterCompletion)
     {
+        revealFinished = false;
+        if (!useLegacyWorldReveal)
+        {
+            // Cache both stage sprites before WinLosePopup advances progression.
+            // Static Images avoid spawning the legacy planet animators and particles.
+            PrepareWorldMaterialization();
+            if (revealTopBar != null)
+            {
+                revealTopBar.BuildCoinUI();
+                revealTopBar.BuildAllBallTypesUI();
+            }
+            return;
+        }
+
         ClearContainer(currentLevelContainer, ref currentInstance);
         ClearContainer(nextLevelContainer, ref nextInstance);
 
@@ -199,6 +256,75 @@ public class LevelArtRevealController : SfxBehaviourTirgger
         }
 
         PrepareGalaxyArtAndProgress(afterCompletion);
+    }
+
+    private void PrepareWorldMaterialization()
+    {
+        if (currentPlanetImage == null || nextPlanetImage == null ||
+            planetMaterializationMaterial == null || levelArtDatabase == null)
+            return;
+
+        // The existing stage lookup handles configured/non-consecutive stage IDs.
+        var current = levelArtDatabase.GetPrefabForLevel(MergeLevelManager.GetStageIdAtOffset(0));
+        var next = levelArtDatabase.GetPrefabForLevel(MergeLevelManager.GetStageIdAtOffset(1));
+        Sprite currentSprite = current != null ? current.ArtSprite : null;
+        Sprite nextSprite = next != null ? next.ArtSprite : null;
+        currentPlanetImage.sprite = currentSprite != null ? currentSprite : nextSprite;
+        nextPlanetImage.sprite = nextSprite != null ? nextSprite : currentSprite;
+
+        ReleasePlanetMaterial(ref currentPlanetMaterial, currentPlanetImage);
+        ReleasePlanetMaterial(ref nextPlanetMaterial, nextPlanetImage);
+
+        if (currentPlanetImage.sprite == null || nextPlanetImage.sprite == null)
+        {
+            currentPlanetImage.enabled = false;
+            nextPlanetImage.enabled = false;
+            return;
+        }
+
+        currentPlanetMaterial = new Material(planetMaterializationMaterial);
+        nextPlanetMaterial = new Material(planetMaterializationMaterial);
+        currentPlanetMaterial.SetFloat(PlanetReverse, 0f);
+        nextPlanetMaterial.SetFloat(PlanetReverse, 0f);
+        currentPlanetMaterial.SetFloat(PlanetFlipVertical, 0f);
+        nextPlanetMaterial.SetFloat(PlanetFlipVertical, 1f);
+        // The incoming planet supplies the glowing/fog boundary; avoid
+        // drawing a second glow from the departing stage.
+        currentPlanetMaterial.SetFloat("_FogAlpha", 0f);
+        currentPlanetMaterial.SetFloat("_EdgeIntensity", 0f);
+        currentPlanetMaterial.SetFloat("_ScanIntensity", 0f);
+        currentPlanetMaterial.SetFloat("_SparkleIntensity", 0f);
+        currentPlanetImage.material = currentPlanetMaterial;
+        nextPlanetImage.material = nextPlanetMaterial;
+        worldHealingProgress = 0f;
+        ApplyWorldHealing();
+    }
+
+    private void ApplyWorldHealing()
+    {
+        if (currentPlanetMaterial == null || nextPlanetMaterial == null)
+            return;
+
+        float progress = Mathf.Clamp01(worldHealingProgress);
+        // Keep a slightly overlapping edge to avoid exposing the space
+        // background between the two softly blended planet silhouettes.
+        currentPlanetMaterial.SetFloat(PlanetDissolve, Mathf.Clamp01((progress - .035f) / .965f));
+        nextPlanetMaterial.SetFloat(PlanetDissolve, 1f - progress);
+
+        currentPlanetImage.enabled = progress < 1f;
+        nextPlanetImage.enabled = progress > 0f;
+    }
+
+    private static void ReleasePlanetMaterial(ref Material material, Image image)
+    {
+        if (material == null)
+            return;
+
+        if (image != null && image.material == material)
+            image.material = null;
+        if (Application.isPlaying) Destroy(material);
+        else DestroyImmediate(material);
+        material = null;
     }
 
     private void PrepareGalaxyArtAndProgress(bool afterCompletion)
@@ -297,6 +423,6 @@ public class LevelArtRevealController : SfxBehaviourTirgger
 
     public void updateProgressBarSlider()
     {
-        progressBarSlider.InitializeCurrentLevel();
+        progressBarSlider?.InitializeCurrentLevel();
     }
 }

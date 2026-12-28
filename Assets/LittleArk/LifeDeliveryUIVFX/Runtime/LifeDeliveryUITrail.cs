@@ -3,6 +3,7 @@ using UnityEngine;
 
 namespace LittleArk.UIVFX
 {
+    [ExecuteAlways]
     [DisallowMultipleComponent]
     [RequireComponent(typeof(RectTransform))]
     public sealed class LifeDeliveryUITrail : MonoBehaviour
@@ -42,6 +43,8 @@ namespace LittleArk.UIVFX
         public bool unscaledTime = true;
         [Header("Rendering")]
         [Range(0f,1f)] public float effectOpacity = 1f;
+        [Tooltip("Extends the beam from source to destination.")][Range(0f,1f)] public float pathReveal = 1f;
+        [Tooltip("Retracts the beam from source to destination.")][Range(0f,1f)] public float pathRetraction;
         [Tooltip("Optional: assign the existing material only if its shader supports CanvasRenderer and UI clipping.")] public Material customUIMaterial;
         [SerializeField] private Shader ribbonShader;
 
@@ -56,19 +59,69 @@ namespace LittleArk.UIVFX
         private float elapsed;
         private bool running;
         private bool hasParticleData;
+#if UNITY_EDITOR
+        private bool animationPreview;
+        private Vector3 lastPreviewValues;
+#endif
 
         public bool IsPlaying => running;
-        private void OnEnable() { if (playOnEnable) PlayDelivery(); }
-        private void OnDisable() { running = false; ClearParticles(); }
+        private void OnEnable()
+        {
+            if (Application.IsPlaying(gameObject))
+            {
+                if (playOnEnable) PlayDelivery();
+            }
+#if UNITY_EDITOR
+            else
+            {
+                UnityEditor.EditorApplication.update -= UpdateAnimationPreview;
+                UnityEditor.EditorApplication.update += UpdateAnimationPreview;
+            }
+#endif
+        }
+        private void OnDisable()
+        {
+            running = false;
+            ClearParticles();
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.update -= UpdateAnimationPreview;
+            animationPreview = false;
+            if (!Application.IsPlaying(gameObject)) DisposeSystems();
+#endif
+        }
+#if UNITY_EDITOR
+        private void UpdateAnimationPreview()
+        {
+            if (UnityEditor.EditorApplication.isPlayingOrWillChangePlaymode || !this || !isActiveAndEnabled)
+                return;
+            // Only preview a trail actually targeted by the Animation window.
+            bool sampling = UnityEditor.AnimationMode.InAnimationMode() &&
+                (UnityEditor.AnimationMode.IsPropertyAnimated(this, nameof(effectOpacity)) ||
+                 UnityEditor.AnimationMode.IsPropertyAnimated(this, nameof(pathReveal)) ||
+                 UnityEditor.AnimationMode.IsPropertyAnimated(this, nameof(pathRetraction)));
+            if (!sampling)
+            {
+                if (animationPreview) { animationPreview = false; DisposeSystems(); }
+                return;
+            }
+            var values = new Vector3(effectOpacity, pathReveal, pathRetraction);
+            if (animationPreview && values == lastPreviewValues) return;
+            animationPreview = true;
+            lastPreviewValues = values;
+            PreviewAt(0f);
+            UnityEditor.EditorApplication.QueuePlayerLoopUpdate();
+            UnityEditor.SceneView.RepaintAll();
+        }
+#endif
         private void OnDestroy() { DisposeSystems(); }
         private void LateUpdate()
         {
-            if (!running) return;
+            if (!Application.IsPlaying(gameObject) || !running) return;
 
             // Animator writes effectOpacity after Update. Read it here so the
             // authored fade and particle visibility agree in the same frame.
             float delta = unscaledTime ? Time.unscaledDeltaTime : Time.deltaTime;
-            if (effectOpacity <= 0f)
+            if (effectOpacity <= 0f || pathReveal <= 0f || pathRetraction >= 1f || pathRetraction >= pathReveal)
             {
                 // Clear only once and avoid building/submitting invisible quads.
                 // Loops pause their phase; one-shots keep their authored lifetime.
@@ -99,6 +152,8 @@ namespace LittleArk.UIVFX
         // Useful for animation events, Timeline, and the editor's static preview.
         public void PreviewAt(float seconds)
         {
+            if (effectOpacity <= 0f || pathReveal <= 0f || pathRetraction >= pathReveal)
+            { ClearParticles(); return; }
             if (!EnsureSystems()) return;
             RenderAt(Mathf.Max(0f,seconds), true);
         }
@@ -168,6 +223,13 @@ namespace LittleArk.UIVFX
             float fraction = Mathf.Clamp01(time / safeDuration);
             float reveal = preview || loop ? 1f : Mathf.SmoothStep(0f,1f,Mathf.Clamp01(fraction/.40f));
             float envelope = preview ? 1f : loop ? Mathf.SmoothStep(0f,1f,Mathf.Clamp01(time/.18f)) : Mathf.SmoothStep(0f,1f,Mathf.Clamp01((1f-fraction)/.30f));
+            const float retractFeather = .12f;
+            // Negative start keeps the original full ribbon unchanged at t=0.
+            float tail = Mathf.Lerp(-retractFeather, 1f, Mathf.Clamp01(pathRetraction));
+            float head = Mathf.Clamp01(pathReveal);
+            // The animated head extends downward; the animated tail follows it.
+            // A feathered edge prevents a hard cutoff, at either end.
+            float headEdge = Mathf.Lerp(0f, 1f + retractFeather, head);
             float density = 72f/n;
             for (int k=0; k<count; k++)
             {
@@ -175,7 +237,9 @@ namespace LittleArk.UIVFX
                 for (int i=0; i<n; i++)
                 {
                     float t = (float)i/(n-1);
-                    if (t > reveal) continue;
+                    if (t > reveal || t <= tail || t >= headEdge && head < 1f) continue;
+                    float headFade = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((headEdge-t)/retractFeather));
+                    float tailFade = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((t-tail)/retractFeather));
                     float taper = Mathf.Lerp(1f, .24f + .76f*Mathf.Sin(t*Mathf.PI), endpointTaper);
                     float edge = Mathf.SmoothStep(0f,1f,Mathf.Clamp01(t/.075f))*Mathf.SmoothStep(0f,1f,Mathf.Clamp01((1f-t)/.075f));
                     float tip = preview || loop ? 1f : Mathf.SmoothStep(0f,1f,Mathf.Clamp01((reveal-t)/.10f));
@@ -185,7 +249,7 @@ namespace LittleArk.UIVFX
                     Vector2 normal = new Vector2(-dir.y,dir.x);
                     float w = Mathf.Sin(t*Mathf.PI)*Mathf.Sin(t*9f-time*3.2f+k)*wave;
                     p += normal*w;
-                    float alpha = edge*tip*envelope*pulse*intensity*density*r.color.a*effectOpacity;
+                    float alpha = edge*tip*headFade*tailFade*envelope*pulse*intensity*density*r.color.a*effectOpacity;
                     float scale = Mathf.Max(.1f,r.width)*taper;
                     glowBuffer[g++] = MakeParticle(ToUI(p),SizeUI(glowWidth*scale),r.color,.105f*alpha);
                     Color bright = Color.Lerp(r.color,Color.white,.23f);

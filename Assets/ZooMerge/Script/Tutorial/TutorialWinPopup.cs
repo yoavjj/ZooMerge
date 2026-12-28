@@ -11,6 +11,7 @@ public class TutorialWinPopup : MonoBehaviour
     [SerializeField] private GameObject skipHolder;
     [SerializeField] private int skipCurtainOrder = 102;
     private bool skipping;
+    private bool transitionStarted;
 
     private double trackingOpened;
 
@@ -18,11 +19,21 @@ public class TutorialWinPopup : MonoBehaviour
 
     public void SkipToMainMenu()
     {
-        if (skipping || tutorialFinished || welcomePopupOpened || !CanFinishTutorial())
+        if (skipping || transitionStarted || tutorialFinished || welcomePopupOpened || !CanFinishTutorial())
             return;
 
         skipping = true;
         TutorialTracking.WinTap(trackingOpened);
+        PlayWinDoorTransition();
+    }
+
+    // Both the normal Map outro and Skip use the existing door prefab.
+    private void PlayWinDoorTransition()
+    {
+        if (transitionStarted || tutorialFinished || !CanFinishTutorial())
+            return;
+
+        transitionStarted = true;
         if (outMapRoutine != null)
         {
             StopCoroutine(outMapRoutine);
@@ -111,7 +122,7 @@ public class TutorialWinPopup : MonoBehaviour
     public void OpenTutorialWelcomePopup()
     {
         // Prevent duplicate popup instances.
-        if (skipping || tutorialFinished || welcomePopupOpened ||
+        if (skipping || transitionStarted || tutorialFinished || welcomePopupOpened ||
             welcomePopupInstance != null)
         {
             return;
@@ -280,7 +291,7 @@ public class TutorialWinPopup : MonoBehaviour
 
     public void PlayMap()
     {
-        if (skipping || tutorialFinished || animator == null ||
+        if (skipping || transitionStarted || tutorialFinished || animator == null ||
             string.IsNullOrEmpty(mapTrigger))
         {
             return;
@@ -301,7 +312,7 @@ public class TutorialWinPopup : MonoBehaviour
 
     public void AE_PlayOutMap()
     {
-        if (skipping || tutorialFinished ||
+        if (skipping || transitionStarted || tutorialFinished ||
             outMapRoutine != null)
         {
             return;
@@ -326,7 +337,7 @@ public class TutorialWinPopup : MonoBehaviour
 
         outMapRoutine = null;
 
-        if (tutorialFinished || animator == null)
+        if (transitionStarted || tutorialFinished || animator == null)
             yield break;
 
         animator.ResetTrigger(mapTrigger);
@@ -344,10 +355,10 @@ public class TutorialWinPopup : MonoBehaviour
     // ============================================================
 
     // Animation Event:
-    // Call at the end of the Out_Map animation.
+    // Called at the former curtain-close cue in Out_Map.
     public void AE_FinishTutorialAndOpenMainMenu()
     {
-        if (!skipping) FinishTutorial();
+        if (!skipping) PlayWinDoorTransition();
     }
 
     private bool CanFinishTutorial()
@@ -395,7 +406,7 @@ public class TutorialWinPopup : MonoBehaviour
         // Open the normal Main Menu.
         PopupManager.Instance.ShowMainMenu();
 
-        if (skipping)
+        if (transitionStarted)
         {
             Destroy(winRoot != null ? winRoot.gameObject : gameObject);
             return;
@@ -428,7 +439,7 @@ public class TutorialWinPopup : MonoBehaviour
 
     public void StartButtonPulse()
     {
-        if (skipping || welcomePopupOpened)
+        if (skipping || transitionStarted || welcomePopupOpened)
             return;
 
         buttonPulse?.StartPulse();

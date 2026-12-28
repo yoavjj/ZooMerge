@@ -26,6 +26,9 @@ public class DissolveAnimatorDriver : MonoBehaviour
     // We keep an instance so we don't edit a shared material asset.
     private Material runtimeMat;
 
+    // Read the configured stage sprite without instantiating its Animator or FX.
+    public Sprite ArtSprite => targetGraphic is Image image ? image.sprite : null;
+
     private void Reset()
     {
         // Auto-pick on add (you already had this)

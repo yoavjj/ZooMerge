@@ -43,7 +43,6 @@ public class SplashScreenController : MonoBehaviour
 
     [Header("Splash To Tutorial")]
     [SerializeField] private TutorialSkipTransition splashTutorialCurtain;
-    [SerializeField] private Camera splashTransitionCamera;
     [SerializeField, Min(0f)] private float tutorialCurtainDelay = 0.25f;
 #if UNITY_EDITOR
     [SerializeField] private bool previewTutorialCurtainInEditor = true;
@@ -452,7 +451,7 @@ public class SplashScreenController : MonoBehaviour
         if (splashTutorialCurtain != null && UsesSplashCurtain())
         {
             if (TutorialSkipTransition.TryStartSplashHandoff(splashTutorialCurtain, op,
-                splashTransitionCamera, progressSlider, progressText, tutorialCurtainDelay))
+                progressSlider, progressText, tutorialCurtainDelay))
             {
                 // The curtain owns activation and lives through the single-scene load.
                 yield return op;

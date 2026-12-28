@@ -1127,7 +1127,10 @@ public class WinLosePopup : SfxBehaviourTirgger
         }
 
         // ✅ Delay before closing Win/Lose popup (does NOT extend total reveal time)
-        float delay = Mathf.Clamp(popupOutDelay, 0f, levelRevealDuration);
+        float revealDuration = !isGalaxyEnd && levelArtRevealInstance != null
+            ? Mathf.Max(levelRevealDuration, levelArtRevealInstance.MinimumRevealDuration)
+            : levelRevealDuration;
+        float delay = Mathf.Clamp(popupOutDelay, 0f, revealDuration);
         if (delay > 0f)
             yield return new WaitForSeconds(delay);
 
@@ -1135,17 +1138,37 @@ public class WinLosePopup : SfxBehaviourTirgger
         popupContent?.PlayOut();
 
         // ✅ Keep reveal visible for the remaining time
-        float remaining = Mathf.Max(0f, levelRevealDuration - delay);
+        float remaining = Mathf.Max(0f, revealDuration - delay);
         if (remaining > 0f)
             yield return new WaitForSeconds(remaining);
 
-        // Reveal OUT (only for the level reveal popup)
+        // Reveal OUT (only for the level reveal popup). The new reveal
+        // can be edited without having its healing or final hold cut short.
         if (!isGalaxyEnd && levelArtRevealInstance != null)
-            levelArtRevealInstance.PlayRevealOut();
+        {
+            float readyDeadline = Time.realtimeSinceStartup + 20f;
+            while (levelArtRevealInstance != null && !levelArtRevealInstance.ReadyForRevealOut &&
+                   levelArtRevealInstance.gameObject.activeInHierarchy && Time.realtimeSinceStartup < readyDeadline)
+                yield return null;
+
+            if (levelArtRevealInstance != null)
+                levelArtRevealInstance.PlayRevealOut();
+        }
 
         // Let reveal-out finish (only relevant for level reveal popup)
         if (!isGalaxyEnd && revealOutDuration > 0f)
             yield return new WaitForSeconds(revealOutDuration);
+
+        // The reveal's animation event starts the next session. A slow frame
+        // can delay the event past the nominal Out duration, so keep its
+        // Animator alive until it has actually finished.
+        if (!isGalaxyEnd && levelArtRevealInstance != null)
+        {
+            float revealDeadline = Time.realtimeSinceStartup + 3f;
+            while (levelArtRevealInstance != null && !levelArtRevealInstance.RevealFinished &&
+                   levelArtRevealInstance.gameObject.activeInHierarchy && Time.realtimeSinceStartup < revealDeadline)
+                yield return null;
+        }
 
         // Cleanup reveal popup
         if (!isGalaxyEnd && keepRevealInactiveWhenIdle && levelArtRevealInstance != null)
