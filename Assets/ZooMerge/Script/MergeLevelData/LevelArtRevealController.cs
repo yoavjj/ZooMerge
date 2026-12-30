@@ -33,7 +33,10 @@ public class LevelArtRevealController : SfxBehaviourTirgger
 
     [Header("Galaxy Progress (Reveal)")]
     [SerializeField] private GalaxyProgressSlider galaxyProgress;   // your helper component
+    [Tooltip("When enabled, call AE_AnimateGalaxyProgress from an animation event. Otherwise, fill when the reveal opens.")]
     [SerializeField] private bool animateGalaxyProgressOnEvent = true;
+    private bool galaxyProgressPrepared;
+    private bool galaxyProgressAnimated;
 
     private GalaxyColorAnimator currentGalaxyAnimator;
 
@@ -92,6 +95,9 @@ public class LevelArtRevealController : SfxBehaviourTirgger
     {
         ReleasePlanetMaterial(ref currentPlanetMaterial, currentPlanetImage);
         ReleasePlanetMaterial(ref nextPlanetMaterial, nextPlanetImage);
+        galaxyProgressPrepared = false;
+        galaxyProgressAnimated = false;
+        if (galaxyProgress != null) galaxyProgress.OnAnimationComplete = null;
     }
 
     private void OnValidate()
@@ -119,6 +125,9 @@ public class LevelArtRevealController : SfxBehaviourTirgger
             revealAnimator.ResetTrigger(revealTrigger);
             revealAnimator.SetTrigger(revealTrigger);
         }
+
+        if (!animateGalaxyProgressOnEvent)
+            AE_AnimateGalaxyProgress();
     }
 
     // Animation Event #1
@@ -138,13 +147,13 @@ public class LevelArtRevealController : SfxBehaviourTirgger
     // Animation Event: call this from the reveal timeline when you want the bar to fill
     public void AE_AnimateGalaxyProgress()
     {
-        if (galaxyProgress == null) return;
-        galaxyProgress.SetCompletedProgress(cachedToCompleted, cachedTotalLevels, animate: true);
+        if (!Application.isPlaying || galaxyProgress == null || !galaxyProgressPrepared ||
+            galaxyProgressAnimated || !galaxyProgress.isActiveAndEnabled)
+            return;
 
-        // Remove previous to avoid stacking
-        galaxyProgress.OnAnimationComplete = null;
-
+        galaxyProgressAnimated = true;
         galaxyProgress.OnAnimationComplete = OnGalaxyProgressFinished;
+        galaxyProgress.SetCompletedProgress(cachedToCompleted, cachedTotalLevels, animate: true);
     }
 
     public void AE_OnRevealFinished()
@@ -201,11 +210,14 @@ public class LevelArtRevealController : SfxBehaviourTirgger
     public void Prepare(int currentLevel, bool afterCompletion)
     {
         revealFinished = false;
+        galaxyProgressPrepared = false;
+        galaxyProgressAnimated = false;
         if (!useLegacyWorldReveal)
         {
             // Cache both stage sprites before WinLosePopup advances progression.
             // Static Images avoid spawning the legacy planet animators and particles.
             PrepareWorldMaterialization();
+            PrepareGalaxyArtAndProgress(afterCompletion);
             if (revealTopBar != null)
             {
                 revealTopBar.BuildCoinUI();
@@ -338,7 +350,7 @@ public class LevelArtRevealController : SfxBehaviourTirgger
         // afterCompletion=true  -> just finished current level => completed = levelInGalaxy (1 -> "1/3")
         // afterCompletion=false -> not completed yet => completed = levelInGalaxy - 1 (1 -> "0/3")
         int toCompleted = afterCompletion ? levelInGalaxy : Mathf.Max(0, levelInGalaxy - 1);
-        int fromCompleted = Mathf.Max(0, toCompleted - 1);
+        int fromCompleted = afterCompletion ? Mathf.Max(0, toCompleted - 1) : toCompleted;
 
         // ✅ cache ints so AE_AnimateGalaxyProgress does NOT read updated level state later
         cachedFromCompleted = Mathf.Clamp(fromCompleted, 0, cachedTotalLevels);
@@ -347,7 +359,9 @@ public class LevelArtRevealController : SfxBehaviourTirgger
         // ✅ Set slider/text to FROM so the animation event goes from FROM -> TO
         if (galaxyProgress != null)
         {
+            galaxyProgress.OnAnimationComplete = null;
             galaxyProgress.SetCompletedProgress(cachedFromCompleted, cachedTotalLevels, animate: false);
+            galaxyProgressPrepared = true;
         }
 
         // ---- Galaxy art prefab spawning (unchanged) ----

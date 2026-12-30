@@ -31,8 +31,17 @@ namespace LittleArk.UIVFX
         [Range(32,120)] public int samples = 72;
         [Min(.005f)] public float coreWidth = .075f;
         [Min(.01f)] public float glowWidth = .29f;
+        [Tooltip("Optional intermediate colored ribbon; zero keeps the original beam look.")]
+        [Min(0f)] public float bodyWidth;
+        [Range(0f,.3f)] public float bodyOpacity = .10f;
+        [Range(0f,1f)] public float centerHighlight = .23f;
         [Range(0f,2f)] public float intensity = 1f;
         [Range(0f,1f)] public float filament = .65f;
+        [Header("Golden Threads")]
+        [Tooltip("Optional two fine gold filaments. Zero leaves existing ribbons unchanged.")]
+        [Range(0f,1f)] public float goldenThreadStrength;
+        [Min(.005f)] public float goldenThreadWidth = .055f;
+        [Range(0f,.3f)] public float goldenThreadSpread = .11f;
         [Range(0f,.15f)] public float wave = .023f;
         [Range(0f,1f)] public float endpointTaper = .45f;
         [Header("Playback")]
@@ -217,7 +226,9 @@ namespace LittleArk.UIVFX
             int count = Mathf.Min(ribbons.Length, 3);
             int needed = n * count * 2;
             if (glowBuffer == null || glowBuffer.Length < needed) glowBuffer = new ParticleSystem.Particle[needed];
-            if (coreBuffer == null || coreBuffer.Length < needed) coreBuffer = new ParticleSystem.Particle[needed];
+            bool useGoldThreads = goldenThreadStrength > 0f;
+            int coreNeeded = useGoldThreads ? needed * 2 : needed;
+            if (coreBuffer == null || coreBuffer.Length < coreNeeded) coreBuffer = new ParticleSystem.Particle[coreNeeded];
             int g = 0, c = 0;
             float safeDuration = Mathf.Max(.15f,duration);
             float fraction = Mathf.Clamp01(time / safeDuration);
@@ -230,6 +241,7 @@ namespace LittleArk.UIVFX
             // The animated head extends downward; the animated tail follows it.
             // A feathered edge prevents a hard cutoff, at either end.
             float headEdge = Mathf.Lerp(0f, 1f + retractFeather, head);
+            bool useBody = bodyWidth > 0f && bodyOpacity > 0f;
             float density = 72f/n;
             for (int k=0; k<count; k++)
             {
@@ -252,13 +264,33 @@ namespace LittleArk.UIVFX
                     float alpha = edge*tip*headFade*tailFade*envelope*pulse*intensity*density*r.color.a*effectOpacity;
                     float scale = Mathf.Max(.1f,r.width)*taper;
                     glowBuffer[g++] = MakeParticle(ToUI(p),SizeUI(glowWidth*scale),r.color,.105f*alpha);
-                    Color bright = Color.Lerp(r.color,Color.white,.23f);
+                    // A tinted intermediate layer bridges the wide colored halo
+                    // and the pale hot core. Uses the existing glow particle buffer.
+                    if (useBody)
+                    {
+                        Color body = Color.Lerp(r.color,Color.white,.12f);
+                        glowBuffer[g++] = MakeParticle(ToUI(p),SizeUI(bodyWidth*scale),body,bodyOpacity*alpha);
+                    }
+                    Color bright = Color.Lerp(r.color,Color.white,centerHighlight);
                     coreBuffer[c++] = MakeParticle(ToUI(p),SizeUI(coreWidth*scale),bright,.35f*alpha);
                     if (filament > 0f)
                     {
                         Vector2 offset = normal*(.060f*Mathf.Sin(t*Mathf.PI)*Mathf.Sin(t*5.3f+1.0f+k*.7f));
                         Color secondary = Color.Lerp(r.color,new Color(.3f,.9f,1f),.44f);
                         coreBuffer[c++] = MakeParticle(ToUI(p+offset),SizeUI(coreWidth*.46f*scale),secondary,.24f*alpha*filament);
+                    }
+                    if (useGoldThreads)
+                    {
+                        // The threads follow their ribbon and converge at both ends.
+                        // They share the exact same head/tail reveal and existing core renderer.
+                        float spread = goldenThreadSpread * Mathf.Sin(t*Mathf.PI);
+                        float flow = .88f + .12f*Mathf.Sin(t*10f-time*2.4f+k*.8f);
+                        Vector2 strand = normal*(spread*flow);
+                        Color gold = new Color(1f,.76f,.18f,1f);
+                        Color hotGold = Color.Lerp(gold,Color.white,.26f);
+                        float width = SizeUI(goldenThreadWidth*scale);
+                        coreBuffer[c++] = MakeParticle(ToUI(p+strand),width,hotGold,.52f*alpha*goldenThreadStrength);
+                        coreBuffer[c++] = MakeParticle(ToUI(p-strand*.82f),width*.82f,gold,.34f*alpha*goldenThreadStrength);
                     }
                 }
             }

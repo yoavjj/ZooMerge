@@ -35,6 +35,9 @@ public class BallUnlockPopup : SfxBehaviourTirgger
 
     [Header("UI")]
     [SerializeField] private Button coinPurchaseButton;
+    [SerializeField] private TextMeshProUGUI coinPurchaseButtonText;
+    [SerializeField] private string collectingCoinPurchaseText = "KEEP COLLECTING";
+    [SerializeField] private string readyCoinPurchaseText = "UNLOCK NOW";
 
     [Header("In-App Purchase")]
     [SerializeField] private Button iapPurchaseButton;
@@ -579,7 +582,7 @@ public class BallUnlockPopup : SfxBehaviourTirgger
 
         BuildAnimalCard();
         BuildRequirements(definition);
-        RefreshLaunchButton();
+        RefreshLaunchButton(immediate: true);
         RefreshIapButton();
 
         int frames = Mathf.Clamp(layoutWarmupFrames, 1, 5);
@@ -791,29 +794,27 @@ public class BallUnlockPopup : SfxBehaviourTirgger
         RefreshIapButton();
     }
 
-    private void RefreshLaunchButton()
+    private void RefreshLaunchButton(bool immediate = false)
     {
         if (coinPurchaseButton == null)
             return;
 
         BallUnlockManager manager = BallUnlockManager.Instance;
+        bool isUnlocked = manager != null && manager.IsUnlocked(targetType);
+        bool canUnlock = manager != null && !isUnlocked && manager.CanUnlock(targetType, out _);
 
-        if (manager == null)
-        {
-            coinPurchaseButton.interactable = false;
-            coinPurchaseVisualController?.SetSelectedImmediate(false);
-            wasReadyToUnlock = false;
-            return;
-        }
+        coinPurchaseButton.interactable = manager != null && !isUnlocked && !isCompletingPurchase;
 
-        bool isUnlocked = manager.IsUnlocked(targetType);
-
-        bool canUnlock = !isUnlocked && manager.CanUnlock(targetType, out _);
-
-        coinPurchaseButton.interactable = !isUnlocked && !isCompletingPurchase;
+        if (coinPurchaseButtonText != null)
+            coinPurchaseButtonText.text = canUnlock ? readyCoinPurchaseText : collectingCoinPurchaseText;
 
         if (coinPurchaseVisualController != null)
-            coinPurchaseVisualController.SetSelected(canUnlock);
+        {
+            if (immediate || manager == null)
+                coinPurchaseVisualController.SetSelectedImmediate(canUnlock);
+            else if (canUnlock != wasReadyToUnlock)
+                coinPurchaseVisualController.SetSelected(canUnlock);
+        }
 
         // Play only when changing from not-ready to ready.
         if (canUnlock &&

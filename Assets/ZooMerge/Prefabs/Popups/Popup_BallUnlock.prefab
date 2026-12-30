@@ -307,6 +307,9 @@ MonoBehaviour:
   coinRequirementItem: {fileID: 9094339281612954401}
   coinIcon: {fileID: 6698470227976054157, guid: 882520f8f4c864a25adccb058ec51feb, type: 3}
   coinPurchaseButton: {fileID: 7214753189759061225}
+  coinPurchaseButtonText: {fileID: 8088874234219955794}
+  collectingCoinPurchaseText: KEEP COLLECTING
+  readyCoinPurchaseText: UNLOCK FELI
   iapPurchaseButton: {fileID: 581846017790866057}
   iapPriceText: {fileID: 8343245770966600838}
   messagePanelAnimator: {fileID: 3111827705100398778}
@@ -1378,7 +1381,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: "KEEP COLLECTING\x03"
+  m_text: KEEP COLLECTING
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 6663ad028fd3549f4a001592228f38a0, type: 2}
   m_sharedMaterial: {fileID: 5901858186569893335, guid: 6663ad028fd3549f4a001592228f38a0, type: 2}
@@ -1802,10 +1805,10 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 1234652eb2ef54f3bbe2930aa2e52070, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::CardSelectionVisualController
-  grayscaleMaterial: {fileID: 2100000, guid: 2f55a76f5641f490f9a3a2b2112fab1f, type: 2}
+  grayscaleMaterial: {fileID: 2100000, guid: 581c4adbd48c64da0a2122f5fdc7f824, type: 2}
   unselectedGrayscale: 1
-  unselectedBrightness: 0.45
-  unselectedContrast: 0.85
+  unselectedBrightness: 0.8
+  unselectedContrast: 1
   selectedGrayscale: 0
   selectedBrightness: 1
   selectedContrast: 1
