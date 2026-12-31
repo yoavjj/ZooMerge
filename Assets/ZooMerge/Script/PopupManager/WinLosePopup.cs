@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using TMPro;
+using Unity.Profiling;
 using UnityEngine;
 using UnityEngine.UI;
 using static BallEventManager;
@@ -92,6 +93,8 @@ public class WinLosePopup : SfxBehaviourTirgger
     [SerializeField] private TextMeshProUGUI messageText;
     [SerializeField] private TextMeshProUGUI levelMessageText;
     [SerializeField] private TextMeshProUGUI playButtonText;
+    [SerializeField] private GameObject retryCostIcon;
+    [SerializeField] private float retryCostLabelOffset = -70f;
     [SerializeField] private Animator animator;
 
     [Header("Progress FX")]
@@ -104,6 +107,8 @@ public class WinLosePopup : SfxBehaviourTirgger
     [Header("Level Art Reveal (Spawned Popup)")]
     [SerializeField] private Transform levelArtRevealContainer;             // ✅ scene container (PopupsRoot)
     private LevelArtRevealController levelArtRevealInstance;
+    private bool IsLevelRevealWarming => levelArtRevealInstance != null && levelArtRevealInstance.IsWarmingUp;
+    private static readonly ProfilerMarker RevealCommitMarker = new("LevelReveal.Warmup.CommitProgress");
     [SerializeField, Min(0f)] private float popupOutDelay = 0.35f; // delay before closing WinLosePopup
 
     [Header("Play Button Ready FX")]
@@ -348,6 +353,9 @@ public class WinLosePopup : SfxBehaviourTirgger
 
     private void HandleUnlockPopupRequested(BallType type)
     {
+        if (IsLevelRevealWarming)
+            return;
+
         bool pending = type == BallType.Cat && BallUnlockFeatureProgress.ShouldShowFtue;
         if (ballUnlockFeatureFtueBlocking && (type != BallType.Cat ||
             ballChoiceMenu == null || !ballChoiceMenu.IsBallUnlockFocusActive))
@@ -524,6 +532,31 @@ public class WinLosePopup : SfxBehaviourTirgger
                 playButtonText.text = $"Level {currentLevel}";
                 break;
         }
+
+        RefreshRetryButtonVisual(reason);
+    }
+
+    private void RefreshRetryButtonVisual(GameOverReason reason)
+    {
+        // The icon is an optional prefab child. Other Win/Continue buttons keep
+        // their existing labels and layout.
+        if (retryCostIcon == null)
+            return;
+
+        bool lost = reason == GameOverReason.Lost;
+        bool showCost = lost && PlayerProgress.HasRetryLimitForCurrentLevel();
+        if (retryCostIcon.activeSelf != showCost)
+            retryCostIcon.SetActive(showCost);
+
+        if (playButtonText == null)
+            return;
+
+        RectTransform label = playButtonText.rectTransform;
+        Vector2 position = label.anchoredPosition;
+        position.x = showCost ? retryCostLabelOffset : 0f;
+        label.anchoredPosition = position;
+        if (lost)
+            playButtonText.text = "TRY AGAIN";
     }
 
     private void RefreshHeroPanelVisibility(
@@ -572,7 +605,7 @@ public class WinLosePopup : SfxBehaviourTirgger
 
     public void ShowSettingsPopup()
     {
-        if (settingsPopupInstance != null || ballUnlockPopupInstance != null)
+        if (IsLevelRevealWarming || settingsPopupInstance != null || ballUnlockPopupInstance != null)
             return;
 
         PlayUiSfx(SfxCue.ButtonClick);
@@ -600,7 +633,7 @@ public class WinLosePopup : SfxBehaviourTirgger
     // instead of triggering the confirmation Animator directly.
     public void ShowReturnConfirmation()
     {
-        if (ballUnlockFeatureFtueBlocking ||
+        if (IsLevelRevealWarming || ballUnlockFeatureFtueBlocking ||
             (ballChoiceMenu != null && ballChoiceMenu.IsBallUnlockFocusActive) ||
             returnConfirmationAnimator == null)
             return;
@@ -611,7 +644,7 @@ public class WinLosePopup : SfxBehaviourTirgger
 
     public void OnMainMenuButtonPressed()
     {
-        if (ballUnlockFeatureFtueBlocking)
+        if (IsLevelRevealWarming || ballUnlockFeatureFtueBlocking)
             return;
         ReturnToMainMenu();
     }
@@ -685,7 +718,7 @@ public class WinLosePopup : SfxBehaviourTirgger
 
     public void ShowGalaxyRoadmap(bool fromLevelFlow = false)
     {
-        if (coinCooldownFtueBlocking || ballUnlockFeatureFtueBlocking)
+        if (IsLevelRevealWarming || coinCooldownFtueBlocking || ballUnlockFeatureFtueBlocking)
             return;
 
         PlayUiSfx(SfxCue.ButtonClick);
@@ -921,8 +954,6 @@ public class WinLosePopup : SfxBehaviourTirgger
         );
 
         StartNextLevelFlow();
-
-        OnWinLoseClosed?.Invoke();
     }
 
     private bool ShowConnectionLostPopup(
@@ -1053,6 +1084,7 @@ public class WinLosePopup : SfxBehaviourTirgger
     public void PlayPopupIn()
     {
         RefreshHeroPanelVisibility(currentReason);
+        RefreshRetryButtonVisual(currentReason);
 
         if (animator == null)
             return;
@@ -1086,23 +1118,41 @@ public class WinLosePopup : SfxBehaviourTirgger
 
             if (levelArtRevealInstance != null)
             {
-                if (keepRevealInactiveWhenIdle)
-                    levelArtRevealInstance.gameObject.SetActive(true);
-
                 int curLevel = MergeLevelManager.CurrentLevelNumber;
-                levelArtRevealInstance.Prepare(curLevel, afterCompletion: true);
-                levelArtRevealInstance.PlayRevealAndSwap();
+                bool hiddenWarmup = levelArtRevealInstance.SupportsHiddenWarmup;
+                if (hiddenWarmup)
+                {
+                    yield return levelArtRevealInstance.WarmupBeforeReveal(curLevel, afterCompletion: true);
+                }
+                else
+                {
+                    if (keepRevealInactiveWhenIdle)
+                        levelArtRevealInstance.gameObject.SetActive(true);
 
-                // Advance level only after reveal is done showing
-                MergeLevelManager.AdvanceLevel();
+                    levelArtRevealInstance.Prepare(curLevel, afterCompletion: true);
+                    levelArtRevealInstance.PlayRevealAndSwap();
+                }
 
-                PlayerProgress.CheckpointGalaxyId = MergeLevelManager.CurrentGalaxyId;
-                PlayerProgress.CheckpointLevelInGalaxy = 1;
-                PlayerProgress.SaveNow();
-                
-                PlayerProgress.CaptureFromManagers();
-                BallEventManager.RaiseResetCounters(keepUI: false);
-                levelArtRevealInstance.updateProgressBarSlider();
+                // Preserve the old/current stage data cached by Prepare.
+                // Finish synchronous progression and save work before the
+                // new reveal animates, so those costs cannot stall its entrance.
+                using (RevealCommitMarker.Auto())
+                {
+                    MergeLevelManager.AdvanceLevel();
+                    PlayerProgress.CheckpointGalaxyId = MergeLevelManager.CurrentGalaxyId;
+                    PlayerProgress.CheckpointLevelInGalaxy = 1;
+                    // CaptureFromManagers already calls SaveNow, including the checkpoint.
+                    PlayerProgress.CaptureFromManagers();
+                    BallEventManager.RaiseResetCounters(keepUI: false);
+                    levelArtRevealInstance.updateProgressBarSlider();
+                }
+
+                if (hiddenWarmup)
+                {
+                    // Allow a frame for progress listeners / UI rebuilds to finish.
+                    yield return null;
+                    levelArtRevealInstance.PlayRevealAndSwap();
+                }
             }
         }
         else
@@ -1125,6 +1175,8 @@ public class WinLosePopup : SfxBehaviourTirgger
             PlayerProgress.CaptureFromManagers();
             BallEventManager.RaiseResetCounters(keepUI: false);
         }
+
+        OnWinLoseClosed?.Invoke();
 
         // ✅ Delay before closing Win/Lose popup (does NOT extend total reveal time)
         float revealDuration = !isGalaxyEnd && levelArtRevealInstance != null
@@ -1197,6 +1249,8 @@ public class WinLosePopup : SfxBehaviourTirgger
     {
         if (playButtonText != null)
             playButtonText.text = "Retry";
+
+        RefreshRetryButtonVisual(currentReason);
 
         if (levelMessageText != null)
         {
@@ -1796,6 +1850,8 @@ public class WinLosePopup : SfxBehaviourTirgger
         // Update button label
         if (playButtonText != null)
             playButtonText.text = "Play";
+
+        RefreshRetryButtonVisual(currentReason);
 
         // Play the ready animation
         if (playButtonAnimator != null && !string.IsNullOrEmpty(readyTrigger))

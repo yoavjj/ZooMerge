@@ -40,6 +40,8 @@ public class SessionManager : MonoBehaviour
     [SerializeField] private string menuInTriggerName = "Menu_In";
     [SerializeField] private string menuOutTriggerName = "Menu_Out";
 
+    private UnityEngine.Object bottomMenuRevealOwner;
+
     private bool isSessionUIActive = false;
     private bool bottomUIStartedEarlyForReward = false;
     private bool dieFxTriggeredThisEnemy = false;
@@ -153,9 +155,32 @@ public class SessionManager : MonoBehaviour
         PlayBottomSideBarMenuOut();
     }
 
+    internal void SetBottomMenuHiddenForReveal(UnityEngine.Object owner, bool hidden,
+        bool restoreWhenReleased = true)
+    {
+        if (owner == null)
+            return;
+
+        if (hidden)
+        {
+            if (tutorialMode || isSessionUIActive || bottomMenuRevealOwner == owner)
+                return;
+
+            // Keep the existing Animator as the only writer of the bar position.
+            bottomMenuRevealOwner = owner;
+            PlayBottomSideBarMenuOut();
+        }
+        else if (bottomMenuRevealOwner == owner)
+        {
+            bottomMenuRevealOwner = null;
+            if (restoreWhenReleased && !isSessionUIActive)
+                PlayBottomSideBarMenuIn();
+        }
+    }
+
     private void PlayBottomSideBarMenuIn()
     {
-        if (tutorialMode)
+        if (tutorialMode || bottomMenuRevealOwner != null)
             return;
 
         if (bottomSideBarAnimator == null)

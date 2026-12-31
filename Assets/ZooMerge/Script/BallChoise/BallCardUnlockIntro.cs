@@ -33,6 +33,10 @@ public sealed class BallCardUnlockIntro : MonoBehaviour
     [SerializeField, Min(0f)] private float landingDuration = 0.12f;
     [SerializeField, Range(0.5f, 1.4f)] private float stageWidthFraction = 1f;
 
+    [Header("Navigation Return")]
+    [Tooltip("Seconds relative to first touchdown: 0 = touchdown, negative = earlier during flight, positive = later during the bounce. Clamped to the flight and bounce durations.")]
+    [SerializeField] private float navigationReturnOffset = 0f;
+
     private BallChoiceItemUI hiddenTarget;
     private float savedTargetAlpha = 1f;
     private BallChoiceItemUI flyingCard;
@@ -42,7 +46,7 @@ public sealed class BallCardUnlockIntro : MonoBehaviour
         flightHolder != null && heroCardPrefab != null && spine.SkeletonDataAsset != null;
 
     public IEnumerator Play(BallType type, Sprite profile, BallChoiceItemUI destination,
-        IEnumerator closePurchasePanelWhileCovered)
+        IEnumerator closePurchasePanelWhileCovered, Action onNavigationReturn = null)
     {
         // The existing popup may have a menu-only Y offset. The caller compensates it.
         SetBackgroundAlpha(0f);
@@ -132,6 +136,8 @@ public sealed class BallCardUnlockIntro : MonoBehaviour
             destination.SetRevealFlightAlpha(0f);
         }
 
+        float returnOffset = Mathf.Clamp(navigationReturnOffset, -Mathf.Max(0f, flightDuration),
+            hasTarget ? Mathf.Max(0f, landingBounceDuration) : 0f);
         float elapsed = 0f;
         while (elapsed < flightDuration)
         {
@@ -168,6 +174,7 @@ public sealed class BallCardUnlockIntro : MonoBehaviour
                 }
             }
             SetBackgroundAlpha(1f - Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(t / 0.82f)));
+            TryReturnNavigation(ref onNavigationReturn, elapsed - flightDuration, returnOffset);
             elapsed += Time.unscaledDeltaTime;
             yield return null;
         }
@@ -175,6 +182,8 @@ public sealed class BallCardUnlockIntro : MonoBehaviour
         flyingCard.SetRevealFlightAlpha(1f);
         SetPose(endCenter, endScale, baseCenter);
         SetBackgroundAlpha(0f);
+        // The real slot has been reached, before any landing squash or bounce.
+        TryReturnNavigation(ref onNavigationReturn, 0f, returnOffset);
 
         // Touch down, squash, spring upward and settle exactly into the real slot.
         // Animate the temporary card, not the real layout/Animator, so no competing
@@ -198,10 +207,12 @@ public sealed class BallCardUnlockIntro : MonoBehaviour
                 Vector2 bounceCenter = endCenter + Vector2.up *
                     Mathf.Max(0f, -spring) * landingBounceHeight;
                 SetPose(bounceCenter, squashStretch * endScale, baseCenter);
+                TryReturnNavigation(ref onNavigationReturn, elapsed, returnOffset);
                 elapsed += Time.unscaledDeltaTime;
                 yield return null;
             }
             SetPose(endCenter, endScale, baseCenter);
+            TryReturnNavigation(ref onNavigationReturn, landingBounceDuration, returnOffset);
         }
 
         // At the end of the bounce, replace the temporary card with the real selected
@@ -215,6 +226,16 @@ public sealed class BallCardUnlockIntro : MonoBehaviour
         // Preserve the existing short input lock, without fading either card.
         if (landingDuration > 0f)
             yield return new WaitForSecondsRealtime(landingDuration);
+    }
+
+    private static void TryReturnNavigation(ref Action callback, float secondsFromTouchdown, float offset)
+    {
+        if (callback == null || secondsFromTouchdown < offset)
+            return;
+
+        Action returnNavigation = callback;
+        callback = null; // Only one return trigger, including large frame deltas.
+        returnNavigation();
     }
 
     private Vector2 LocalCenter(RectTransform rect)

@@ -1,3 +1,5 @@
+using System.Collections;
+using Unity.Profiling;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -53,6 +55,18 @@ public class LevelArtRevealController : SfxBehaviourTirgger
     // We keep an instance so we don't edit a shared material asset.
     private Material runtimeMat;
 
+    [Header("Hidden Entrance Warmup")]
+    [Tooltip("Optional root CanvasGroup. Keeps the reveal invisible while activating and preparing its artwork.")]
+    [SerializeField] private CanvasGroup revealWarmupGroup;
+    [SerializeField, Range(1, 4)] private int revealWarmupFrames = 2;
+    private bool warmingUp;
+    public bool SupportsHiddenWarmup => !useLegacyWorldReveal && revealWarmupGroup != null;
+    public bool IsWarmingUp => warmingUp;
+
+    private static readonly ProfilerMarker ActivateMarker = new("LevelReveal.Warmup.Activate");
+    private static readonly ProfilerMarker PrepareMarker = new("LevelReveal.Warmup.Prepare");
+    private static readonly ProfilerMarker LayoutMarker = new("LevelReveal.Warmup.Layout");
+
     [Header("Reveal Presentation")]
     [SerializeField] private bool useLegacyWorldReveal = true;
     [SerializeField, Min(0f)] private float minimumRevealDuration;
@@ -93,6 +107,8 @@ public class LevelArtRevealController : SfxBehaviourTirgger
 
     private void OnDisable()
     {
+        if (warmingUp)
+            FinishHiddenWarmup();
         ReleasePlanetMaterial(ref currentPlanetMaterial, currentPlanetImage);
         ReleasePlanetMaterial(ref nextPlanetMaterial, nextPlanetImage);
         galaxyProgressPrepared = false;
@@ -118,13 +134,65 @@ public class LevelArtRevealController : SfxBehaviourTirgger
             Apply();
     }
 
+    public IEnumerator WarmupBeforeReveal(int currentLevel, bool afterCompletion)
+    {
+        // The Win popup stays visible. Do not fire the Reveal trigger or start
+        // the progress animation until activation, layout and data are ready.
+        warmingUp = true;
+        revealWarmupGroup.alpha = 0f;
+        revealWarmupGroup.interactable = false;
+        revealWarmupGroup.blocksRaycasts = true;
+
+        using (ActivateMarker.Auto())
+        {
+            gameObject.SetActive(true);
+            if (revealAnimator != null && revealAnimator.isActiveAndEnabled)
+                revealAnimator.Update(0f);
+        }
+        yield return null;
+
+        using (PrepareMarker.Auto())
+            Prepare(currentLevel, afterCompletion);
+
+        using (LayoutMarker.Auto())
+        {
+            if (transform is RectTransform rect)
+                LayoutRebuilder.ForceRebuildLayoutImmediate(rect);
+            Canvas.ForceUpdateCanvases();
+        }
+
+        // Give the live Spine/UI components and deferred canvas work time
+        // to settle without advancing the visible reveal animation.
+        for (int i = 0; i < Mathf.Clamp(revealWarmupFrames, 1, 4); i++)
+            yield return null;
+    }
+
+    private void FinishHiddenWarmup()
+    {
+        warmingUp = false;
+        if (revealWarmupGroup == null)
+            return;
+
+        revealWarmupGroup.alpha = 1f;
+        revealWarmupGroup.interactable = true;
+        revealWarmupGroup.blocksRaycasts = true;
+    }
+
     public void PlayRevealAndSwap()
     {
         if (revealAnimator != null && !string.IsNullOrEmpty(revealTrigger))
         {
             revealAnimator.ResetTrigger(revealTrigger);
             revealAnimator.SetTrigger(revealTrigger);
+
+            // Evaluate the actual entrance's first pose before uncovering it.
+            // No clip, state speed, transition offset or animation time changes.
+            if (warmingUp && revealAnimator.isActiveAndEnabled)
+                revealAnimator.Update(0f);
         }
+
+        if (warmingUp)
+            FinishHiddenWarmup();
 
         if (!animateGalaxyProgressOnEvent)
             AE_AnimateGalaxyProgress();

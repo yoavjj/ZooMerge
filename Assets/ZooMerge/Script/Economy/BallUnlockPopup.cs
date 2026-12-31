@@ -18,6 +18,9 @@ public class BallUnlockPopup : SfxBehaviourTirgger
     private BallChoiceMenu revealDestinationMenu;
     private BallCardUnlockIntro activeUnlockIntro;
     private bool hatchRevealRunning;
+    private Action<bool> catHatchPresentationChanged;
+    private Action catHatchNavigationReturn;
+    private bool catHatchPresentationActive;
     private bool purchasePanelExitFinished;
     private bool catPurchaseRevealCommitted;
     private bool CanPlayCatHatch => targetType == BallType.Cat &&
@@ -184,6 +187,7 @@ public class BallUnlockPopup : SfxBehaviourTirgger
 
     private void OnDisable()
     {
+        SetCatHatchPresentationActive(false);
         GameInventory.Instance.OnChanged -=
             HandleInventoryChanged;
 
@@ -533,8 +537,12 @@ public class BallUnlockPopup : SfxBehaviourTirgger
         contentYOffset = offset;
     }
 
-    public void Open(BallType type, BallChoiceMenu destinationMenu = null)
+    public void Open(BallType type, BallChoiceMenu destinationMenu = null,
+        Action<bool> onCatHatchPresentationChanged = null, Action onCatHatchNavigationReturn = null)
     {
+        SetCatHatchPresentationActive(false);
+        catHatchPresentationChanged = onCatHatchPresentationChanged;
+        catHatchNavigationReturn = onCatHatchNavigationReturn;
         revealDestinationMenu = destinationMenu;
         if (openRoutine != null)
         {
@@ -940,8 +948,20 @@ public class BallUnlockPopup : SfxBehaviourTirgger
         animator.SetTrigger(outRevealTrigger);
     }
 
+    private void SetCatHatchPresentationActive(bool active)
+    {
+        if (catHatchPresentationActive == active)
+            return;
+
+        catHatchPresentationActive = active;
+        catHatchPresentationChanged?.Invoke(active);
+    }
+
     private IEnumerator PlayCatHatchReveal()
     {
+        // The Main Menu may hide its navigation for the actual hatch only.
+        // Win/Lose opens this popup without a presentation callback.
+        SetCatHatchPresentationActive(true);
         activeUnlockIntro = Instantiate(catUnlockIntroPrefab, transform);
         if (activeUnlockIntro.transform is RectTransform introRect)
             introRect.anchoredPosition -= Vector2.up * contentYOffset;
@@ -953,7 +973,9 @@ public class BallUnlockPopup : SfxBehaviourTirgger
         purchasePanelExitFinished = false;
         // The enumerator is lazy: the intro starts it only after the color
         // background has reached full opacity.
-        yield return activeUnlockIntro.Play(targetType, profile, destination, ClosePurchasePopupWhileCovered());
+        yield return activeUnlockIntro.Play(targetType, profile, destination,
+            ClosePurchasePopupWhileCovered(), catHatchNavigationReturn);
+        SetCatHatchPresentationActive(false);
         FinishClose();
     }
 

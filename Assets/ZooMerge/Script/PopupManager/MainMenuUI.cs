@@ -68,13 +68,36 @@ public class MainMenuUI : SfxBehaviourTirgger
 
     private Coroutine ballUnlockFeatureFtueRoutine;
     private bool ballUnlockFeatureFtueBlocking;
+    private bool catHatchPresentationActive;
 
     private void SetBallUnlockFeatureFtueBlocking(bool blocked)
     {
         ballUnlockFeatureFtueBlocking = blocked;
-        PopupNavigationSlider.Instance?.SetInputBlocked(this, blocked);
+        PopupNavigationSlider.Instance?.SetInputBlocked(this, blocked || catHatchPresentationActive);
     }
 
+    private void HandleCatHatchPresentationChanged(bool active)
+    {
+        if (catHatchPresentationActive == active)
+            return;
+
+        catHatchPresentationActive = active;
+        PopupNavigationSlider.Instance?.SetInputBlocked(this,
+            ballUnlockFeatureFtueBlocking || active);
+        SessionManager.Instance?.SetBottomMenuHiddenForReveal(this, active,
+            restoreWhenReleased: !menuExiting);
+    }
+
+
+    private void HandleCatHatchNavigationReturn()
+    {
+        if (!catHatchPresentationActive || menuExiting)
+            return;
+
+        // Start the existing Menu_In now, keeping navigation input locked
+        // until the card lands completely and the reveal closes.
+        SessionManager.Instance?.SetBottomMenuHiddenForReveal(this, false);
+    }
 
     // Main menu tutorial dialogue
     private bool menuStarted;
@@ -166,6 +189,7 @@ public class MainMenuUI : SfxBehaviourTirgger
 
     private void OnDisable()
     {
+        HandleCatHatchPresentationChanged(false);
         if (ActiveRemoteConfigMenu == this)
             ActiveRemoteConfigMenu = null;
         BallEventManager.OnMainMenuPopupOpened -= QueueGarageFtue;
@@ -225,6 +249,7 @@ public class MainMenuUI : SfxBehaviourTirgger
 
     private void OnDestroy()
     {
+        HandleCatHatchPresentationChanged(false);
         if (playButton != null)
             playButton.onClick.RemoveListener(OnPlayPressed);
 
@@ -594,8 +619,8 @@ public class MainMenuUI : SfxBehaviourTirgger
 
     private void OnPlayPressed()
     {
-        if (playLocked || ballUnlockFeatureFtueBlocking || IsGarageFtueActive ||
-            FirebaseInitializer.IsRefreshingRemoteConfig)
+        if (playLocked || ballUnlockFeatureFtueBlocking || catHatchPresentationActive ||
+            IsGarageFtueActive || FirebaseInitializer.IsRefreshingRemoteConfig)
             return;
 
         if (internetCheckRoutine != null)
@@ -1106,7 +1131,8 @@ public class MainMenuUI : SfxBehaviourTirgger
         ballUnlockPopupInstance.AnimalUnlocked += HandleAnimalUnlocked;
 
         ballUnlockPopupInstance.SetContentYOffset(ballUnlockPopupYOffset);
-        ballUnlockPopupInstance.Open(type, ballChoiceMenu);
+        ballUnlockPopupInstance.Open(type, ballChoiceMenu, HandleCatHatchPresentationChanged,
+            HandleCatHatchNavigationReturn);
 
         return true;
     }
@@ -1118,6 +1144,7 @@ public class MainMenuUI : SfxBehaviourTirgger
 
     private void HandleBallUnlockPopupClosed()
     {
+        HandleCatHatchPresentationChanged(false);
         if (ballUnlockPopupInstance != null)
         {
             ballUnlockPopupInstance.Closed -= HandleBallUnlockPopupClosed;
